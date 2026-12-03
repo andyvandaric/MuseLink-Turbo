@@ -1,0 +1,35 @@
+name: macos-proof
+on:
+  workflow_dispatch:
+jobs:
+  proof:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Runner identity
+        run: |
+          sw_vers
+          uname -a
+      - name: Rust toolchain
+        run: |
+          rustc --version
+          cargo --version
+      - uses: oven-sh/setup-bun@v2
+      - name: Frontend build
+        working-directory: muse-connector
+        run: |
+          bun install
+          bun run build
+      - name: Cargo test lib
+        working-directory: muse-connector/src-tauri
+        run: cargo test --lib 2>&1 | tail -60
+      - name: Build binary and inspect
+        working-directory: muse-connector/src-tauri
+        run: |
+          cargo build 2>&1 | tail -5
+          file target/debug/muse-connector
+          ls -la target/debug/muse-connector
+      - name: Gatekeeper data point
+        run: |
+          codesign -dv muse-connector/src-tauri/target/debug/muse-connector 2>&1 || true
+          spctl --assess --type execute -vv muse-connector/src-tauri/target/debug/muse-connector 2>&1 || true
