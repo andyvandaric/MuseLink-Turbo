@@ -82,6 +82,21 @@ pub fn refresh(app: &AppHandle) {
                 Language::Korean => format!("승인 대기 명령: {pending}건"),
             });
         }
+        let turbo_grants = state.active_turbo_grants();
+        if !turbo_grants.is_empty() {
+            tooltip.push('\n');
+            let labels = turbo_grants
+                .iter()
+                .map(|g| g.token_label.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            tooltip.push_str(&match language {
+                Language::Chinese => format!("⚠ Turbo 模式开启中：{labels}"),
+                Language::English => format!("⚠ Turbo mode active: {labels}"),
+                Language::Japanese => format!("⚠ Turbo モード有効：{labels}"),
+                Language::Korean => format!("⚠ Turbo 모드 활성 중: {labels}"),
+            });
+        }
         let (grant_count, has_full) = state.active_timed_grant_summary();
         if grant_count > 0 {
             tooltip.push('\n');

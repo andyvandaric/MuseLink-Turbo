@@ -117,6 +117,15 @@ export interface TimedGrantView {
   expires_at_ms: number;
   granted_by: string;
 }
+export interface TurboGrantView {
+  grant_id: string;
+  token_id: string;
+  token_label: string;
+  created_at: string;
+  started_at_ms: number;
+  granted_by: string;
+  jobs_approved: number;
+}
 export interface RecentExecView {
   job_id: string;
   token_id: string;
@@ -183,6 +192,7 @@ export interface Snapshot {
   pending_approvals: ApprovalView[];
   exec_sessions: SessionGrantView[];
   timed_grants: TimedGrantView[];
+  turbo_grants: TurboGrantView[];
   recent_execs: RecentExecView[];
   remote_approval: RemoteApprovalSnapshot;
   home: string; config: BridgeConfig;
@@ -277,6 +287,7 @@ export function useBridge() {
     || Boolean(snapshot?.file_access && snapshot.file_access.search !== "off" && snapshot.index_status?.state === "waiting")
     || Boolean(snapshot?.pending_approvals?.length)
     || Boolean(snapshot?.timed_grants?.length)
+    || Boolean(snapshot?.turbo_grants?.length)
     || Boolean(snapshot?.remote_approval?.pending_pairing);
   useEffect(() => {
     if (!windowVisible) return;

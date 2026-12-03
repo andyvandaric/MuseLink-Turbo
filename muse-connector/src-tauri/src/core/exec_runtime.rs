@@ -96,6 +96,9 @@ pub enum ApprovalActor {
         tier: TimedGrantTier,
         grant_id: String,
     },
+    Turbo {
+        grant_id: String,
+    },
 }
 
 impl ApprovalActor {
@@ -114,6 +117,7 @@ impl ApprovalActor {
             Self::TimedGrant { tier, grant_id } => {
                 format!("timed_grant:{}:{grant_id}", tier.as_str())
             }
+            Self::Turbo { grant_id } => format!("turbo:{grant_id}"),
         }
     }
 
@@ -122,6 +126,7 @@ impl ApprovalActor {
             Self::LocalDesktop => "desktop",
             Self::RemoteWeb { .. } => "remote_web",
             Self::TimedGrant { .. } => "timed_grant",
+            Self::Turbo { .. } => "turbo",
         }
     }
 }
@@ -196,6 +201,17 @@ pub struct TimedGrantView {
     pub created_at: String,
     pub expires_at_ms: u64,
     pub granted_by: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct TurboGrantView {
+    pub grant_id: String,
+    pub token_id: String,
+    pub token_label: String,
+    pub created_at: String,
+    pub started_at_ms: u64,
+    pub granted_by: String,
+    pub jobs_approved: u64,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -327,6 +343,16 @@ struct TimedGrantEntry {
     granted_by: String,
 }
 
+struct TurboGrantEntry {
+    grant_id: String,
+    token_id: String,
+    token_label: String,
+    created_at: String,
+    started_at_ms: u64,
+    granted_by: String,
+    jobs_approved: u64,
+}
+
 struct ExpiredApprovalAudit {
     approval_id: String,
     job_id: String,
@@ -351,6 +377,7 @@ struct State {
     sessions: HashMap<(String, PathBuf), SessionEntry>,
     recent_expired_sessions: VecDeque<(Instant, SessionGrantView)>,
     timed_grants: HashMap<String, TimedGrantEntry>,
+    turbo_grants: HashMap<String, TurboGrantEntry>,
     recent_execs: VecDeque<RecentExecView>,
 }
 
@@ -820,6 +847,161 @@ impl ExecRuntime {
         list
     }
 
+    pub(crate) fn active_turbo_grants(&self) -> Vec<TurboGrantView> {
+        let state = self.state.lock().unwrap();
+        let mut list: Vec<TurboGrantView> = state
+            .turbo_grants
+            .values()
+            .map(|g| TurboGrantView {
+                grant_id: g.grant_id.clone(),
+                token_id: g.token_id.clone(),
+                token_label: self
+                    .access
+                    .principal_by_id(&g.token_id)
+                    .map(|p| p.display_label())
+                    .unwrap_or_else(|| g.token_label.clone()),
+                created_at: g.created_at.clone(),
+                started_at_ms: g.started_at_ms,
+                granted_by: g.granted_by.clone(),
+                jobs_approved: g.jobs_approved,
+            })
+            .collect();
+        drop(state);
+        list.sort_by(|a, b| a.started_at_ms.cmp(&b.started_at_ms));
+        list
+    }
+
+    pub(crate) fn grant_turbo(
+        &self,
+        token_id: &str,
+        actor: ApprovalActor,
+    ) -> Result<TurboGrantView, String> {
+        if !cfg!(windows) || !self.is_enabled() {
+            return Err("请先开启本机命令执行能力".into());
+        }
+        let Some(principal) = self.access.principal_by_id(token_id) else {
+            return Err("未找到已启用的指定 Muse 专用令牌".into());
+        };
+        if !self.access.principal_can_exec(&principal) {
+            return Err("该 Muse 令牌当前未具备命令执行权限".into());
+        }
+        let grant_id = format!("tbg_{}", &token::generate()[..16]);
+        let token_label = principal.display_label();
+        let created_at = now_iso();
+        let started_at_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or_default();
+        let granted_by = actor.audit_label();
+        let view = TurboGrantView {
+            grant_id: grant_id.clone(),
+            token_id: principal.token_id.clone(),
+            token_label: token_label.clone(),
+            created_at: created_at.clone(),
+            started_at_ms,
+            granted_by: granted_by.clone(),
+            jobs_approved: 0,
+        };
+        {
+            let mut state = self.state.lock().unwrap();
+            // Turbo supersedes any timed grant for the same token: while Turbo
+            // is active the timed grant is unreachable, so drop it instead of
+            // letting two auto-approve mechanisms stack for one token.
+            state.timed_grants.remove(&principal.token_id);
+            state.turbo_grants.insert(
+                principal.token_id.clone(),
+                TurboGrantEntry {
+                    grant_id,
+                    token_id: principal.token_id.clone(),
+                    token_label: token_label.clone(),
+                    created_at,
+                    started_at_ms,
+                    granted_by: granted_by.clone(),
+                    jobs_approved: 0,
+                },
+            );
+        }
+        self.audit_exec(
+            actor.client_tag(),
+            "/internal/turbo",
+            "",
+            "",
+            &format!("turbo_enabled (grant={})", view.grant_id),
+            200,
+            Some(&principal.token_id),
+            Some(&token_label),
+            Some(&granted_by),
+        );
+        self.notify(ApprovalEvent::Updated);
+        Ok(view)
+    }
+
+    pub(crate) fn revoke_turbo(
+        &self,
+        token_id: &str,
+        abort_running: bool,
+        actor: ApprovalActor,
+    ) -> bool {
+        let now = Instant::now();
+        let mut state = self.state.lock().unwrap();
+        let outcome = state.prune_locked(now);
+        let removed = state.turbo_grants.remove(token_id);
+        let mut aborted_jobs = 0usize;
+        if abort_running {
+            for job in state.jobs.values_mut() {
+                if job.token_id == token_id && job.status == ExecJobStatus::Running {
+                    aborted_jobs += 1;
+                    job.cancel_flag.store(true, Ordering::Release);
+                    job.status = ExecJobStatus::Cancelled;
+                    job.error = Some("turbo mode revoked".into());
+                    job.updated_at = now;
+                    signal_done(&job.done_signal);
+                    bump_state(&job.state_tx);
+                }
+            }
+        }
+        drop(state);
+        self.record_expired_audits(outcome.expired_approvals);
+        if let Some(entry) = removed {
+            let actor_label = actor.audit_label();
+            self.audit_exec(
+                actor.client_tag(),
+                "/internal/turbo",
+                "",
+                "",
+                &format!(
+                    "turbo_revoked (grant={}, jobs_approved={}, aborted_running={})",
+                    entry.grant_id, entry.jobs_approved, aborted_jobs
+                ),
+                200,
+                Some(&entry.token_id),
+                Some(&entry.token_label),
+                Some(&actor_label),
+            );
+            self.notify(ApprovalEvent::Updated);
+            return true;
+        }
+        if aborted_jobs > 0 {
+            self.notify(ApprovalEvent::Updated);
+            return true;
+        }
+        false
+    }
+
+    pub(crate) fn revoke_all_turbo(&self, abort_running: bool, actor: ApprovalActor) -> usize {
+        let tokens: Vec<String> = {
+            let state = self.state.lock().unwrap();
+            state.turbo_grants.keys().cloned().collect()
+        };
+        let mut count = 0usize;
+        for token_id in tokens {
+            if self.revoke_turbo(&token_id, abort_running, actor.clone()) {
+                count += 1;
+            }
+        }
+        count
+    }
+
     pub(crate) fn recent_executions(&self) -> Vec<RecentExecView> {
         let mut state = self.state.lock().unwrap();
         let outcome = state.prune_locked(Instant::now());
@@ -841,6 +1023,15 @@ impl ExecRuntime {
         }
         if !(MIN_TIMED_GRANT_SECS..=MAX_TIMED_GRANT_SECS).contains(&duration_sec) {
             return Err("限时免审批时长须在 1 分钟至 24 小时之间".into());
+        }
+        if self
+            .state
+            .lock()
+            .unwrap()
+            .turbo_grants
+            .contains_key(token_id)
+        {
+            return Err("该 Muse 令牌已开启 Turbo 模式，限时免审批已被其覆盖".into());
         }
         let Some(principal) = self.access.principal_by_id(token_id) else {
             return Err("未找到已启用的指定 Muse 专用令牌".into());
@@ -1059,6 +1250,13 @@ impl ExecRuntime {
                 .is_some_and(|p| self.access.principal_can_exec(&p))
         });
         let grants_changed = grants_before != state.timed_grants.len();
+        let turbo_before = state.turbo_grants.len();
+        state.turbo_grants.retain(|token_id, _| {
+            self.access
+                .principal_by_id(token_id)
+                .is_some_and(|p| self.access.principal_can_exec(&p))
+        });
+        let grants_changed = grants_changed || turbo_before != state.turbo_grants.len();
         let mut revoked = Vec::new();
         for job in state
             .jobs
@@ -1129,7 +1327,8 @@ impl ExecRuntime {
             .retain(|(_, s)| s.token_id != token_id);
         let sessions_changed = state.sessions.len() != sessions_before
             || state.recent_expired_sessions.len() != expired_sessions_before;
-        let grants_changed = state.timed_grants.remove(token_id).is_some();
+        let grants_changed = state.timed_grants.remove(token_id).is_some()
+            || state.turbo_grants.remove(token_id).is_some();
         state.approvals.retain(|_, a| a.token_id != token_id);
         let now = Instant::now();
         let mut aborted_any = false;
@@ -1166,6 +1365,7 @@ impl ExecRuntime {
         state.sessions.clear();
         state.recent_expired_sessions.clear();
         state.timed_grants.clear();
+        state.turbo_grants.clear();
         let now = Instant::now();
         for job in state.jobs.values_mut() {
             if !job.status.is_terminal() {
@@ -1246,6 +1446,13 @@ impl ExecRuntime {
                         .is_some_and(|s| s.expires_at > now)
                     {
                         AutoDecision::Auto("session", None)
+                    } else if let Some(turbo) = state.turbo_grants.get_mut(&principal.token_id) {
+                        turbo.jobs_approved += 1;
+                        let actor = ApprovalActor::Turbo {
+                            grant_id: turbo.grant_id.clone(),
+                        }
+                        .audit_label();
+                        AutoDecision::Auto("turbo", Some(actor))
                     } else if let Some(grant) = state
                         .timed_grants
                         .get(&principal.token_id)
@@ -1277,7 +1484,14 @@ impl ExecRuntime {
                     }
                 }
                 RiskTier::Always => {
-                    if let Some(grant) = state
+                    if let Some(turbo) = state.turbo_grants.get_mut(&principal.token_id) {
+                        turbo.jobs_approved += 1;
+                        let actor = ApprovalActor::Turbo {
+                            grant_id: turbo.grant_id.clone(),
+                        }
+                        .audit_label();
+                        AutoDecision::Auto("turbo", Some(actor))
+                    } else if let Some(grant) = state
                         .timed_grants
                         .get(&principal.token_id)
                         .filter(|g| g.expires_at > now && g.tier == TimedGrantTier::Full)
@@ -2164,6 +2378,30 @@ fn epoch_ms_after(delta: Duration) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // CONV-03 (b): a sensitive (write-protected) workspace forces the Always
+    // tier with no session option. Turbo's coverage of the Always tier is
+    // proven end-to-end by the service integration tests (unsandboxed case);
+    // this unit test pins the classification half of that composition, which
+    // cannot be reproduced through the dev-profile API because development
+    // profiles treat protected paths as fully unreadable instead.
+    #[test]
+    fn sensitive_workspace_forces_always_tier() {
+        let req = validate_request(ExecRequest {
+            root: "work".into(),
+            mode: ExecMode::Cmd,
+            command: Some("echo hi".into()),
+            ..Default::default()
+        })
+        .unwrap();
+        let normal = evaluate(&req, false);
+        assert_eq!(normal.tier, RiskTier::Session);
+        assert!(normal.allow_session);
+        let sensitive = evaluate(&req, true);
+        assert_eq!(sensitive.tier, RiskTier::Always);
+        assert!(!sensitive.allow_session);
+        assert!(sensitive.risk_tags.contains(&"sensitive_path"));
+    }
     use crate::core::audit::Audit;
     use crate::profile::{ProfileKind, RuntimeProfile};
 

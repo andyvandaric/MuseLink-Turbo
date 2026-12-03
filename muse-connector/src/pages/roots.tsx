@@ -3,6 +3,7 @@ import { useLanguage } from "@/lib/i18n";
 import FileAccessPanel from "@/components/file-access-panel";
 import RemoteApprovalPanel from "@/components/remote-approval-panel";
 import TimedGrantDialog from "@/components/timed-grant-dialog";
+import TurboDialog from "@/components/turbo-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,6 +13,15 @@ import type { Confirmation } from "@/components/feedback";
 import type { BridgeModel } from "@/lib/use-bridge";
 
 const SESSIONS_PAGE_SIZE = 6;
+
+function formatElapsed(ms: number) {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(h)}:${pad(m)}:${pad(s)}`;
+}
 
 function formatRemaining(msLeft: number) {
   const totalSec = Math.max(0, Math.ceil(msLeft / 1000));
@@ -41,10 +51,12 @@ export default function Roots({
 }) {
   const { t } = useLanguage();
   const [timedOpen, setTimedOpen] = useState(false);
+  const [turboOpen, setTurboOpen] = useState(false);
   const [sessionPage, setSessionPage] = useState(1);
   const [now, setNow] = useState(() => Date.now());
   const snapshot = bridge.snapshot;
   const timedGrants = snapshot?.timed_grants ?? [];
+  const turboGrants = snapshot?.turbo_grants ?? [];
   const totalSessionPages = Math.max(1, Math.ceil((snapshot?.exec_sessions.length ?? 0) / SESSIONS_PAGE_SIZE));
 
   useEffect(() => {
@@ -52,11 +64,11 @@ export default function Roots({
   }, [totalSessionPages]);
 
   useEffect(() => {
-    if (timedGrants.length === 0) return;
+    if (timedGrants.length === 0 && turboGrants.length === 0) return;
     setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [timedGrants.length]);
+  }, [timedGrants.length, turboGrants.length]);
 
   if (!snapshot) return null;
 
@@ -71,6 +83,7 @@ export default function Roots({
   );
   const hasExecTokens = snapshot.agent_tokens.some((tok) => tok.enabled && tok.effective_exec);
   const hasActiveTimedGrants = timedGrants.length > 0;
+  const hasActiveTurbo = turboGrants.length > 0;
 
   return (
     <div className="page-stack">
@@ -310,6 +323,86 @@ export default function Roots({
                   </div>
                 </>
               ) : null}
+
+              {/* 2b. Turbo mode: untimed auto-approve until turned off (memory-only) */}
+              {execEnabled ? (
+                <>
+                  <Separator />
+                  <div className="flex flex-col gap-5">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label htmlFor="turbo-switch" className="text-sm font-medium text-foreground">
+                            {t("Turbo 模式")}
+                          </label>
+                          <Badge variant="outline" className="border-status-error text-status-error">
+                            {t("无时间上限")}
+                          </Badge>
+                        </div>
+                        <p className="text-caption text-muted-foreground">
+                          {t("开启后，指定 Muse 的全部命令（含高风险与非沙箱）直接执行、无需审批，直至手动关闭；重启或暂停后自动关闭")}
+                        </p>
+                      </div>
+                      <Switch
+                        id="turbo-switch"
+                        checked={hasActiveTurbo}
+                        disabled={busy || (!hasActiveTurbo && (!execAvailable || !hasExecTokens))}
+                        onCheckedChange={(next) => {
+                          if (next) {
+                            setTurboOpen(true);
+                          } else {
+                            void bridge.run(
+                              t("正在关闭 Turbo 模式"),
+                              "revoke_all_turbo",
+                              { abortRunning: true },
+                              t("已关闭 Turbo 模式并中止运行中命令"),
+                            );
+                          }
+                        }}
+                      />
+                    </div>
+
+                    {hasActiveTurbo ? (
+                      <div className="flex flex-col gap-2">
+                        {turboGrants.map((grant) => (
+                          <div
+                            key={grant.grant_id}
+                            className="flex min-h-11 flex-wrap items-center justify-between gap-2 rounded-md border border-status-error/50 py-2 pl-3 pr-2"
+                          >
+                            <div className="flex flex-wrap items-center gap-2 font-mono">
+                              <span className="text-caption text-foreground">{grant.token_label}</span>
+                              <span className="text-xs text-status-error">{t("Turbo 开启中")}</span>
+                              <span className="text-xs text-foreground/90">·</span>
+                              <span className="text-xs tabular-nums text-foreground/90">
+                                {t("已持续 {0}", formatElapsed(now - grant.started_at_ms))}
+                              </span>
+                              <span className="text-xs text-foreground/90">·</span>
+                              <span className="text-xs tabular-nums text-foreground/90">
+                                {t("已放行 {0} 条命令", grant.jobs_approved)}
+                              </span>
+                            </div>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              disabled={busy}
+                              onClick={() =>
+                                void bridge.run(
+                                  t("正在关闭 Turbo 模式"),
+                                  "revoke_turbo",
+                                  { tokenId: grant.token_id, abortRunning: true },
+                                  t("已关闭 Turbo 模式并中止运行中命令"),
+                                )
+                              }
+                            >
+                              {t("关闭 Turbo")}
+                            </Button>
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                </>
+              ) : null}
             </CardContent>
           </Card>
 
@@ -324,6 +417,7 @@ export default function Roots({
       ) : null}
 
       <TimedGrantDialog open={timedOpen} onOpenChange={setTimedOpen} bridge={bridge} />
+      <TurboDialog open={turboOpen} onOpenChange={setTurboOpen} bridge={bridge} />
     </div>
   );
 }

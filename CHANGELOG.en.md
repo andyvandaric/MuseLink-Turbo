@@ -6,6 +6,10 @@ This changelog tracks feature updates, security hardening, and bug fixes for Mus
 
 ## [Unreleased]
 
+### Added
+- **Turbo mode (untimed auto-approve)**: File Access can now enable Turbo for a single Muse token with exactly the same coverage as Tier 3 full auto-approve, but with no expiry until turned off manually; enabling requires a local desktop confirmation (typing TURBO), and the remote approval console can only view status and turn it off — never enable it.
+  - Turbo shares the same approval decision point as timed grants and supersedes any timed grant for that token; it is memory-only and clears automatically on app restart, connection pause, exec disable, or token disable. The app banner, File Access page, and tray tooltip persistently show elapsed time and the number of approved commands, every Turbo-approved command is audit-tagged `turbo:<grant_id>`, and Turbo can be turned off in one click with optional abort of running commands.
+
 ### Security
 - **Minimize unauthenticated approval state & warn on public exposure without PIN**: Unauthenticated `GET /approval/api/state` now returns only `{"authenticated": false}` without exposing host name or mode before pairing; when remote approval is enabled over a public HTTPS tunnel without a high-risk PIN, both **Connection** and **File Access → Remote Approval** show a warning banner with direct **Set PIN** and **Switch to Serve** actions.
   - Pairing lockouts now return `retry_after_sec` in the HTTP 429 response so the web console shows exact remaining seconds; rejected `decide` calls (404 for replay/expired/unknown IDs) and expired approvals are now recorded in the audit log (`actor = "expired"` with creation and expiration timestamps), while external responses stay uniform 404.

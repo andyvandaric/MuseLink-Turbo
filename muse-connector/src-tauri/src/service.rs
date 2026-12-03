@@ -8,7 +8,7 @@ use crate::core::{
     config::BridgeConfig,
     exec_runtime::{
         ApprovalActor, ApprovalDecision, ApprovalEvent, ApprovalView, AuditSink, ExecRuntime,
-        RecentExecView, SessionGrantView, TimedGrantTier, TimedGrantView,
+        RecentExecView, SessionGrantView, TimedGrantTier, TimedGrantView, TurboGrantView,
     },
     remote_approval::{
         IssuedPairingCode, RemoteApprovalMode, RemoteApprovalRuntime, RemoteApprovalSnapshot,
@@ -74,6 +74,7 @@ pub struct Snapshot {
     pub pending_approvals: Vec<ApprovalView>,
     pub exec_sessions: Vec<SessionGrantView>,
     pub timed_grants: Vec<TimedGrantView>,
+    pub turbo_grants: Vec<TurboGrantView>,
     pub recent_execs: Vec<RecentExecView>,
     pub remote_approval: RemoteApprovalSnapshot,
     pub fresh_setup: bool,
@@ -338,6 +339,7 @@ impl ServiceController {
             pending_approvals: self.exec.pending_approvals(),
             exec_sessions: self.exec.active_sessions(),
             timed_grants: self.exec.active_timed_grants(),
+            turbo_grants: self.exec.active_turbo_grants(),
             recent_execs: self.exec.recent_executions(),
             remote_approval: self.remote_approval.snapshot(),
             setup_error,
@@ -1515,6 +1517,10 @@ impl ServiceController {
         (grants.len(), has_full)
     }
 
+    pub(crate) fn active_turbo_grants(&self) -> Vec<TurboGrantView> {
+        self.exec.active_turbo_grants()
+    }
+
     pub async fn set_remote_approval_config(
         &self,
         enabled: bool,
@@ -1646,6 +1652,44 @@ impl ServiceController {
         if count > 0 {
             self.logs
                 .runtime_entry("info", "已收回全部限时免审批授权并中止运行中任务");
+            self.status.send_modify(|_| {});
+        }
+        count
+    }
+
+    pub fn grant_turbo(&self, token_id: &str) -> Result<TurboGrantView, String> {
+        let view = self
+            .exec
+            .grant_turbo(token_id, ApprovalActor::LocalDesktop)?;
+        self.logs.runtime_entry(
+            "warning",
+            &format!(
+                "已为 {} 开启 Turbo 模式（无时限免审批直至关闭，仅存内存）",
+                view.token_label
+            ),
+        );
+        self.status.send_modify(|_| {});
+        Ok(view)
+    }
+
+    pub fn revoke_turbo(&self, token_id: &str, abort_running: bool) -> bool {
+        let changed = self
+            .exec
+            .revoke_turbo(token_id, abort_running, ApprovalActor::LocalDesktop);
+        if changed {
+            self.logs
+                .runtime_entry("info", "已关闭指定令牌的 Turbo 模式");
+            self.status.send_modify(|_| {});
+        }
+        changed
+    }
+
+    pub fn revoke_all_turbo(&self, abort_running: bool) -> usize {
+        let count = self
+            .exec
+            .revoke_all_turbo(abort_running, ApprovalActor::LocalDesktop);
+        if count > 0 {
+            self.logs.runtime_entry("info", "已关闭全部 Turbo 模式授权");
             self.status.send_modify(|_| {});
         }
         count
@@ -4422,6 +4466,388 @@ mod tests {
         assert!(reopened.snapshot().timed_grants.is_empty());
         reopened.shutdown().await;
         drop(reopened);
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn turbo_mode_parity_counter_and_memory_only() {
+        use crate::core::agent_tokens::{AgentTokenDraft, AgentTokenScopes};
+        use crate::core::exec_runtime::TimedGrantTier;
+
+        let profile = profile();
+        let home = profile.home.clone();
+        profile.initialize_development().unwrap();
+        let proj = home.join("files/turbo-proj");
+        std::fs::create_dir_all(&proj).unwrap();
+
+        let controller = ServiceController::open_inner(profile.clone(), Some(0));
+        controller
+            .save_file_access(AccessPolicy {
+                mode: ScopeMode::Folders,
+                roots: [("work".into(), home.join("files"))].into(),
+                search: GrantScope::Folders,
+                read: GrantScope::Folders,
+                write: GrantScope::Folders,
+                ..AccessPolicy::default()
+            })
+            .await
+            .unwrap();
+        controller.set_exec_enabled(true).await.unwrap();
+        let tok = controller
+            .create_agent_token(AgentTokenDraft {
+                note: "turbo-muse".into(),
+                scopes: AgentTokenScopes {
+                    search: true,
+                    read: true,
+                    write: true,
+                    exec: true,
+                },
+                roots: None,
+            })
+            .await
+            .unwrap();
+        let tok2 = controller
+            .create_agent_token(AgentTokenDraft {
+                note: "plain-muse".into(),
+                scopes: AgentTokenScopes {
+                    search: true,
+                    read: true,
+                    write: true,
+                    exec: true,
+                },
+                roots: None,
+            })
+            .await
+            .unwrap();
+
+        let port = controller.toggle(true).await.unwrap().api_port;
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(30))
+            .build()
+            .unwrap();
+        let origin = format!("http://127.0.0.1:{port}");
+        let post_exec = |secret: String, body: Value| {
+            let client = client.clone();
+            let origin = origin.clone();
+            async move {
+                client
+                    .post(format!("{origin}/agent/v1/exec"))
+                    .bearer_auth(secret)
+                    .json(&body)
+                    .send()
+                    .await
+                    .unwrap()
+                    .json::<Value>()
+                    .await
+                    .unwrap()
+            }
+        };
+
+        // OFF mode regression: without Turbo an unsandboxed command still prompts.
+        let off_res = post_exec(
+            tok.secret.clone(),
+            json!({
+                "root": "work",
+                "cwd": "turbo-proj",
+                "mode": "cmd",
+                "command": "echo turbo-off",
+                "unsandboxed": true,
+            }),
+        )
+        .await;
+        assert_eq!(off_res["status"], "awaiting_approval");
+        let pending_id = controller.snapshot().pending_approvals[0].id.clone();
+        controller
+            .resolve_exec_approval(&pending_id, ApprovalDecision::Deny)
+            .unwrap();
+
+        // Timed grant first, then Turbo supersedes it for the same token.
+        controller
+            .grant_timed_auto_approve(&tok.token.id, TimedGrantTier::Sandbox, 900)
+            .unwrap();
+        controller.grant_turbo(&tok.token.id).unwrap();
+        let snap = controller.snapshot();
+        assert_eq!(snap.turbo_grants.len(), 1);
+        assert!(snap.timed_grants.is_empty());
+        // A new timed grant for a Turbo token is rejected as covered by Turbo.
+        assert!(
+            controller
+                .grant_timed_auto_approve(&tok.token.id, TimedGrantTier::Sandbox, 900)
+                .is_err()
+        );
+
+        // ON mode: Always-tier unsandboxed auto-approves with source "turbo".
+        let on_res = post_exec(
+            tok.secret.clone(),
+            json!({
+                "root": "work",
+                "cwd": "turbo-proj",
+                "mode": "cmd",
+                "command": "echo turbo-on",
+                "unsandboxed": true,
+            }),
+        )
+        .await;
+        assert_ne!(on_res["status"], "awaiting_approval");
+        let recent = controller.snapshot().recent_execs;
+        let turbo_recent = recent
+            .iter()
+            .find(|r| r.job_id == on_res["job_id"].as_str().unwrap())
+            .expect("turbo job in recent execs");
+        assert_eq!(turbo_recent.approval_source, "turbo");
+        assert!(
+            turbo_recent
+                .actor
+                .as_deref()
+                .is_some_and(|a| a.starts_with("turbo:tbg_"))
+        );
+        // Counter on the grant view reflects the auto-approved job.
+        assert_eq!(controller.snapshot().turbo_grants[0].jobs_approved, 1);
+
+        // Isolation: the non-Turbo token still prompts for the same command.
+        let other_res = post_exec(
+            tok2.secret.clone(),
+            json!({
+                "root": "work",
+                "cwd": "turbo-proj",
+                "mode": "cmd",
+                "command": "echo turbo-off",
+                "unsandboxed": true,
+            }),
+        )
+        .await;
+        assert_eq!(other_res["status"], "awaiting_approval");
+        let pending_id = controller.snapshot().pending_approvals[0].id.clone();
+        controller
+            .resolve_exec_approval(&pending_id, ApprovalDecision::Deny)
+            .unwrap();
+
+        // Revoke stops auto-approve immediately.
+        assert!(controller.revoke_turbo(&tok.token.id, false));
+        let revoked_res = post_exec(
+            tok.secret.clone(),
+            json!({
+                "root": "work",
+                "cwd": "turbo-proj",
+                "mode": "cmd",
+                "command": "echo turbo-revoked",
+                "unsandboxed": true,
+            }),
+        )
+        .await;
+        assert_eq!(revoked_res["status"], "awaiting_approval");
+        let pending_id = controller.snapshot().pending_approvals[0].id.clone();
+        controller
+            .resolve_exec_approval(&pending_id, ApprovalDecision::Deny)
+            .unwrap();
+
+        // Memory-only: pause / restart clears Turbo.
+        controller.grant_turbo(&tok.token.id).unwrap();
+        controller.shutdown().await;
+        drop(controller);
+        let reopened = ServiceController::open_inner(profile.clone(), Some(0));
+        assert!(reopened.snapshot().turbo_grants.is_empty());
+        reopened.shutdown().await;
+        drop(reopened);
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn turbo_mode_extended_behaviors() {
+        use crate::core::agent_tokens::{AgentTokenDraft, AgentTokenScopes};
+        use crate::core::remote_approval::RemoteApprovalMode;
+
+        let profile = profile();
+        let home = profile.home.clone();
+        profile.initialize_development().unwrap();
+        let proj = home.join("files/turbo2-proj");
+        std::fs::create_dir_all(&proj).unwrap();
+
+        let controller = ServiceController::open_inner(profile.clone(), Some(0));
+        controller
+            .save_file_access(AccessPolicy {
+                mode: ScopeMode::Folders,
+                roots: [("work".into(), home.join("files"))].into(),
+                search: GrantScope::Folders,
+                read: GrantScope::Folders,
+                write: GrantScope::Folders,
+                ..AccessPolicy::default()
+            })
+            .await
+            .unwrap();
+        controller.set_exec_enabled(true).await.unwrap();
+        let tok = controller
+            .create_agent_token(AgentTokenDraft {
+                note: "turbo2-muse".into(),
+                scopes: AgentTokenScopes {
+                    search: true,
+                    read: true,
+                    write: true,
+                    exec: true,
+                },
+                roots: None,
+            })
+            .await
+            .unwrap();
+
+        let port = controller.toggle(true).await.unwrap().api_port;
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(30))
+            .build()
+            .unwrap();
+        let origin = format!("http://127.0.0.1:{port}");
+        let post_exec = |secret: String, body: Value| {
+            let client = client.clone();
+            let origin = origin.clone();
+            async move {
+                client
+                    .post(format!("{origin}/agent/v1/exec"))
+                    .bearer_auth(secret)
+                    .json(&body)
+                    .send()
+                    .await
+                    .unwrap()
+                    .json::<Value>()
+                    .await
+                    .unwrap()
+            }
+        };
+
+        controller.grant_turbo(&tok.token.id).unwrap();
+
+        // (a) Session-tier command auto-approves via Turbo with no session grant.
+        let session_res = post_exec(
+            tok.secret.clone(),
+            json!({
+                "root": "work",
+                "cwd": "turbo2-proj",
+                "mode": "cmd",
+                "command": "echo turbo-session",
+            }),
+        )
+        .await;
+        assert_ne!(session_res["status"], "awaiting_approval");
+        let recent = controller.snapshot().recent_execs;
+        let rec = recent
+            .iter()
+            .find(|r| r.job_id == session_res["job_id"].as_str().unwrap())
+            .expect("session job in recent execs");
+        assert_eq!(rec.tier, crate::core::exec_runtime::RiskTier::Session);
+        assert_eq!(rec.approval_source, "turbo");
+        assert!(controller.snapshot().exec_sessions.is_empty());
+
+        // (c) Auto-tier command stays "auto" while Turbo is active.
+        let auto_res = post_exec(
+            tok.secret.clone(),
+            json!({
+                "root": "work",
+                "cwd": "turbo2-proj",
+                "mode": "direct",
+                "program": "git",
+                "args": ["status"],
+            }),
+        )
+        .await;
+        assert_ne!(auto_res["status"], "awaiting_approval");
+        let recent = controller.snapshot().recent_execs;
+        let rec = recent
+            .iter()
+            .find(|r| r.job_id == auto_res["job_id"].as_str().unwrap())
+            .expect("auto job in recent execs");
+        assert_eq!(rec.approval_source, "auto");
+        assert!(rec.actor.is_none());
+
+        // (e) Revoking Turbo with abort_running cancels a running Turbo job.
+        let long_res = post_exec(
+            tok.secret.clone(),
+            json!({
+                "root": "work",
+                "cwd": "turbo2-proj",
+                "mode": "cmd",
+                "command": "ping -n 30 127.0.0.1",
+                "wait_ms": 10,
+            }),
+        )
+        .await;
+        let long_job = long_res["job_id"].as_str().unwrap().to_owned();
+        assert_eq!(long_res["status"], "running");
+        assert!(controller.revoke_turbo(&tok.token.id, true));
+        let job = controller
+            .exec
+            .get_job_for(&tok.token.id, &long_job)
+            .expect("long job still tracked");
+        assert_eq!(
+            job.status,
+            crate::core::exec_runtime::ExecJobStatus::Cancelled
+        );
+
+        // (d) Remote console: state shows Turbo, grant route does not exist,
+        // revoke route clears Turbo with a remote actor.
+        controller.grant_turbo(&tok.token.id).unwrap();
+        controller
+            .set_remote_approval_config(true, RemoteApprovalMode::RemotePreferred)
+            .await
+            .unwrap();
+        let issued = controller.create_remote_pairing_code("Turbo QA").unwrap();
+        let pair_resp = client
+            .post(format!("{origin}/approval/api/pair"))
+            .json(&json!({"code": issued.code, "label": "QA Browser"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(pair_resp.status(), 200);
+        let set_cookie = pair_resp
+            .headers()
+            .get(reqwest::header::SET_COOKIE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap()
+            .to_owned();
+        let cookie_pair = set_cookie.split(';').next().unwrap().to_owned();
+        let pair_json: Value = pair_resp.json().await.unwrap();
+        assert_eq!(pair_json["turbo_grants"].as_array().unwrap().len(), 1);
+        let csrf = pair_json["csrf_token"].as_str().unwrap().to_owned();
+        // No remote grant endpoint for Turbo (local activation only).
+        assert_eq!(
+            client
+                .post(format!("{origin}/approval/api/turbo"))
+                .header(reqwest::header::COOKIE, &cookie_pair)
+                .header("x-muselink-csrf", &csrf)
+                .json(&json!({"token_id": tok.token.id}))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            404
+        );
+        let revoke_resp = client
+            .post(format!("{origin}/approval/api/turbo/revoke"))
+            .header(reqwest::header::COOKIE, &cookie_pair)
+            .header("x-muselink-csrf", &csrf)
+            .json(&json!({"token_id": tok.token.id, "abort_running": false}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(revoke_resp.status(), 200);
+        assert!(controller.snapshot().turbo_grants.is_empty());
+
+        // (f) Emergency token disable clears Turbo for that token.
+        controller.grant_turbo(&tok.token.id).unwrap();
+        assert_eq!(controller.snapshot().turbo_grants.len(), 1);
+        assert!(
+            controller
+                .disable_agent_token_emergency(&tok.token.id, "turbo-test")
+                .unwrap()
+        );
+        assert!(controller.snapshot().turbo_grants.is_empty());
+
+        controller.shutdown().await;
+        drop(controller);
         std::fs::remove_dir_all(home).unwrap();
     }
 

@@ -230,6 +230,21 @@ fn revoke_all_timed_auto_approve(abort_running: bool, state: tauri::State<'_, Se
     state.revoke_all_timed_auto_approve(abort_running)
 }
 #[tauri::command]
+fn grant_turbo(
+    token_id: String,
+    state: tauri::State<'_, Services>,
+) -> Result<core::exec_runtime::TurboGrantView, String> {
+    state.grant_turbo(&token_id)
+}
+#[tauri::command]
+fn revoke_turbo(token_id: String, abort_running: bool, state: tauri::State<'_, Services>) -> bool {
+    state.revoke_turbo(&token_id, abort_running)
+}
+#[tauri::command]
+fn revoke_all_turbo(abort_running: bool, state: tauri::State<'_, Services>) -> usize {
+    state.revoke_all_turbo(abort_running)
+}
+#[tauri::command]
 fn open_legacy_token(
     app: tauri::AppHandle,
     state: tauri::State<'_, Services>,
@@ -1138,6 +1153,9 @@ pub fn run() {
             grant_timed_auto_approve,
             revoke_timed_auto_approve,
             revoke_all_timed_auto_approve,
+            grant_turbo,
+            revoke_turbo,
+            revoke_all_turbo,
             open_legacy_token,
             copy_secret_text,
             copy_pending_agent_token,
