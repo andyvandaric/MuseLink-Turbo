@@ -4738,7 +4738,7 @@ mod tests {
             .iter()
             .find(|r| r.job_id == session_res["job_id"].as_str().unwrap())
             .expect("session job in recent execs");
-        assert_eq!(rec.tier, crate::core::exec_runtime::RiskTier::Session);
+        assert_eq!(format!("{:?}", rec.tier), "Session");
         assert_eq!(rec.approval_source, "turbo");
         assert!(controller.snapshot().exec_sessions.is_empty());
 
