@@ -2572,6 +2572,52 @@ mod tests {
         assert!(!sensitive.allow_session);
         assert!(sensitive.risk_tags.contains(&"sensitive_path"));
     }
+
+    #[test]
+    fn turbo_grant_pruned_from_store_when_token_is_aborted() {
+        // CONV-P08 (Astrid Gate 3 evidence): a grant whose token is
+        // revoked dies in the persisted store too, not only in memory.
+        let home = std::env::temp_dir().join(format!("muse-exec-prune-{}", token::generate()));
+        std::fs::create_dir_all(&home).unwrap();
+        let profile = RuntimeProfile {
+            kind: ProfileKind::Development,
+            home: home.clone(),
+            onboarding_qa: false,
+        };
+        let (access, err) = AccessRuntime::open(&profile);
+        assert!(err.is_none());
+        let exec = ExecRuntime::new(&home, true, access);
+        {
+            let mut st = exec.state.lock().unwrap();
+            st.turbo_grants.insert(
+                "tok_doomed".into(),
+                TurboGrantEntry {
+                    grant_id: "tbg_test".into(),
+                    token_id: "tok_doomed".into(),
+                    token_label: "Doomed".into(),
+                    created_at: "2026-01-01T00:00:00Z".into(),
+                    started_at_ms: 1,
+                    granted_by: "desktop:local".into(),
+                    jobs_approved: 3,
+                },
+            );
+        }
+        exec.persist_turbo_grants();
+        let store_path = home.join(TURBO_STORE_FILE);
+        let text = std::fs::read_to_string(&store_path).unwrap();
+        assert!(text.contains("tbg_test"), "grant persisted: {text}");
+        assert!(text.contains("\"version\": 1"), "store is versioned");
+
+        exec.abort_token("tok_doomed", "token revoked");
+        assert!(exec.active_turbo_grants().is_empty());
+        let text = std::fs::read_to_string(&store_path).unwrap();
+        assert!(
+            !text.contains("tbg_test"),
+            "grant pruned from store: {text}"
+        );
+        std::fs::remove_dir_all(&home).ok();
+    }
+
     use crate::core::audit::Audit;
     use crate::profile::{ProfileKind, RuntimeProfile};
 

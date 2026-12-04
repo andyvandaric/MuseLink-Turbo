@@ -582,3 +582,32 @@ pub(crate) fn migrate_legacy_record(legacy_secret: &str) -> LoadedAgentToken {
         digest,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_record_without_exec_mode_defaults_to_sandboxed() {
+        // CONV-P08: stores written before exec_mode existed must load
+        // with the historical behavior - Sandboxed - never FullAccess.
+        let legacy = r#"{
+            "id": "tok_legacy",
+            "note": "",
+            "token_hash": "x",
+            "token_hint": "hint",
+            "enabled": true,
+            "scopes": {"search": true, "read": true, "write": true, "exec": true},
+            "created_at": "2026-01-01T00:00:00Z"
+        }"#;
+        let record: AgentTokenRecord = serde_json::from_str(legacy).unwrap();
+        assert_eq!(record.exec_mode, ExecMode::Sandboxed);
+        assert!(!record.exec_mode.is_full_access());
+        let full = legacy.replace(
+            "\"created_at\"",
+            "\"exec_mode\": \"full_access\", \"created_at\"",
+        );
+        let record: AgentTokenRecord = serde_json::from_str(&full).unwrap();
+        assert_eq!(record.exec_mode, ExecMode::FullAccess);
+    }
+}
