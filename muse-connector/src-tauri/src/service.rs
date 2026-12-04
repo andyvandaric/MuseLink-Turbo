@@ -2784,6 +2784,10 @@ mod tests {
     }
     #[tokio::test]
     async fn switching_to_folders_keeps_only_the_saved_file_permissions() {
+        // CONV-P04 follow-up (df8fa0ca run, 2026-12-04): this test
+        // asserts a Chinese error literal; the code now localizes via
+        // the language cell, so pin it like its sibling tests.
+        crate::profile::set_current_language(crate::profile::Language::Chinese);
         use crate::core::access::FolderGrant;
 
         let mut profile = profile();
