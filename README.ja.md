@@ -1,8 +1,10 @@
 <p align="center">
-  <img src="assets/muselink-logo.png" alt="MuseLink アプリアイコン" width="128">
+  <img src="assets/muselink-logo.png" alt="Dutara アプリアイコン" width="128">
 </p>
 
-<h1 align="center">MuseLink — Muse 向けリモート・マルチデバイスコネクタ</h1>
+<h1 align="center">Dutara — Distributed Utility for Task Automation and Remote Agents</h1>
+
+> **本プロジェクトについて**：**Dutara**（Distributed Utility for Task Automation and Remote Agents）は [MuseLink](https://github.com/Aenvo/MuseLink) のフォークであり、同プロジェクトから派生して開発を続けています。原プロジェクトは Aenvo によって作成され、MIT ライセンスで公開されています。Dutara も同様に MIT ライセンスの下で提供されます — Copyright (c) 2026 Aenvo。ライセンス全文はリポジトリルートの `LICENSE` を参照してください。
 
 <p align="center">
   ネットワークを越えて Muse を複数の Windows・Linux・macOS コンピューターへ安全に接続：公開範囲に応じて Tailnet プライベートまたは暗号化 HTTPS エンドポイントを選べ、デバイス名指定・複数 Muse の個別トークン＆ツリー型権限管理・OS ハンドル検証ファイル操作に加え、Windows 書き込み制限付きサンドボックス、帯域外で完全分離されたクロスデバイス リモート承認コンソール（独立 PIN 対応）、メモリ限定の期限付き自動承認を備えています。
