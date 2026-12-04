@@ -851,8 +851,6 @@ mod tests {
             "core/search.rs",
             "core/storage.rs",
             "core/token.rs",
-            "lib.rs",
-            "tray.rs",
         ];
         fn scan(path: &std::path::Path, rel: &str, out: &mut Vec<String>) {
             let Ok(text) = std::fs::read_to_string(path) else {
