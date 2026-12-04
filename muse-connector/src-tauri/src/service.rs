@@ -4277,6 +4277,7 @@ mod tests {
             .create_agent_token(AgentTokenDraft {
                 note: "backend".into(),
                 scopes: AgentTokenScopes::default(),
+                exec_mode: crate::core::agent_tokens::ExecMode::Sandboxed,
                 roots: None,
             })
             .await
@@ -4285,6 +4286,7 @@ mod tests {
             .create_agent_token(AgentTokenDraft {
                 note: "frontend".into(),
                 scopes: AgentTokenScopes::default(),
+                exec_mode: crate::core::agent_tokens::ExecMode::Sandboxed,
                 roots: None,
             })
             .await
@@ -4298,6 +4300,7 @@ mod tests {
                     write: true,
                     exec: false,
                 },
+                exec_mode: crate::core::agent_tokens::ExecMode::Sandboxed,
                 roots: None,
             })
             .await
@@ -4486,6 +4489,7 @@ mod tests {
                     write: true,
                     exec: true,
                 },
+                exec_mode: crate::core::agent_tokens::ExecMode::Sandboxed,
                 roots: None,
             })
             .await
@@ -4843,6 +4847,7 @@ mod tests {
                     write: true,
                     exec: true,
                 },
+                exec_mode: crate::core::agent_tokens::ExecMode::Sandboxed,
                 roots: None,
             })
             .await
@@ -5003,7 +5008,7 @@ mod tests {
 
     #[cfg(windows)]
     #[tokio::test]
-    async fn turbo_mode_parity_counter_and_memory_only() {
+    async fn turbo_mode_parity_counter_and_persistence() {
         use crate::core::agent_tokens::{AgentTokenDraft, AgentTokenScopes};
         use crate::core::exec_runtime::TimedGrantTier;
 
@@ -5035,6 +5040,7 @@ mod tests {
                     write: true,
                     exec: true,
                 },
+                exec_mode: crate::core::agent_tokens::ExecMode::Sandboxed,
                 roots: None,
             })
             .await
@@ -5048,6 +5054,7 @@ mod tests {
                     write: true,
                     exec: true,
                 },
+                exec_mode: crate::core::agent_tokens::ExecMode::Sandboxed,
                 roots: None,
             })
             .await
@@ -5176,14 +5183,205 @@ mod tests {
             .resolve_exec_approval(&pending_id, ApprovalDecision::Deny)
             .unwrap();
 
-        // Memory-only: pause / restart clears Turbo.
-        controller.grant_turbo(&tok.token.id).unwrap();
+        // CONV-P08 (D-T01): Turbo PERSISTS across pause / restart - the
+        // old memory-only assertion is superseded by Bos's decision.
+        let granted = controller.grant_turbo(&tok.token.id).unwrap();
         controller.shutdown().await;
         drop(controller);
+        let reopened = ServiceController::open_inner(profile.clone(), Some(0));
+        let restored = reopened.snapshot().turbo_grants;
+        assert_eq!(restored.len(), 1);
+        assert_eq!(restored[0].grant_id, granted.grant_id);
+        assert_eq!(restored[0].started_at_ms, granted.started_at_ms);
+        // Revocation is the only way a grant dies, and it persists too.
+        assert!(reopened.revoke_turbo(&tok.token.id, false));
+        reopened.shutdown().await;
+        drop(reopened);
         let reopened = ServiceController::open_inner(profile.clone(), Some(0));
         assert!(reopened.snapshot().turbo_grants.is_empty());
         reopened.shutdown().await;
         drop(reopened);
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn exec_mode_full_access_attribution_and_precedence() {
+        use crate::core::agent_tokens::{
+            AgentTokenDraft, AgentTokenScopes, AgentTokenUpdate, ExecMode,
+        };
+
+        let profile = profile();
+        let home = profile.home.clone();
+        profile.initialize_development().unwrap();
+        let proj = home.join("files/mode-proj");
+        std::fs::create_dir_all(&proj).unwrap();
+
+        let controller = ServiceController::open_inner(profile.clone(), Some(0));
+        controller
+            .save_file_access(AccessPolicy {
+                mode: ScopeMode::Folders,
+                roots: [("work".into(), home.join("files"))].into(),
+                search: GrantScope::Folders,
+                read: GrantScope::Folders,
+                write: GrantScope::Folders,
+                ..AccessPolicy::default()
+            })
+            .await
+            .unwrap();
+        controller.set_exec_enabled(true).await.unwrap();
+        let tok = controller
+            .create_agent_token(AgentTokenDraft {
+                note: "mode-muse".into(),
+                scopes: AgentTokenScopes {
+                    search: true,
+                    read: true,
+                    write: true,
+                    exec: true,
+                },
+                exec_mode: ExecMode::Sandboxed,
+                roots: None,
+            })
+            .await
+            .unwrap();
+
+        let port = controller.toggle(true).await.unwrap().api_port;
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(30))
+            .build()
+            .unwrap();
+        let origin = format!("http://127.0.0.1:{port}");
+        let post_exec = |secret: String, body: Value| {
+            let client = client.clone();
+            let origin = origin.clone();
+            async move {
+                client
+                    .post(format!("{origin}/agent/v1/exec"))
+                    .bearer_auth(secret)
+                    .json(&body)
+                    .send()
+                    .await
+                    .unwrap()
+                    .json::<Value>()
+                    .await
+                    .unwrap()
+            }
+        };
+        let unsandboxed_job = json!({
+            "root": "work",
+            "cwd": "mode-proj",
+            "mode": "cmd",
+            "command": "echo mode-test",
+            "unsandboxed": true,
+        });
+
+        // 1) Sandboxed mode (default): an unsandboxed request still prompts.
+        let res = post_exec(tok.secret.clone(), unsandboxed_job.clone()).await;
+        assert_eq!(res["status"], "awaiting_approval");
+        let pending_id = controller.snapshot().pending_approvals[0].id.clone();
+        controller
+            .resolve_exec_approval(&pending_id, ApprovalDecision::Deny)
+            .unwrap();
+
+        // 2) Owner flips the mode in the token editor (desktop path only).
+        controller
+            .update_agent_token(
+                &tok.token.id,
+                AgentTokenUpdate {
+                    note: "mode-muse".into(),
+                    enabled: true,
+                    scopes: AgentTokenScopes {
+                        search: true,
+                        read: true,
+                        write: true,
+                        exec: true,
+                    },
+                    exec_mode: ExecMode::FullAccess,
+                    roots: None,
+                },
+            )
+            .await
+            .unwrap();
+
+        // 3) FullAccess: auto-approved, attributed to the mode, unsandboxed.
+        let res = post_exec(tok.secret.clone(), unsandboxed_job.clone()).await;
+        assert_ne!(res["status"], "awaiting_approval");
+        let recent = controller.snapshot().recent_execs;
+        let mode_recent = recent
+            .iter()
+            .find(|r| r.job_id == res["job_id"].as_str().unwrap())
+            .expect("mode job in recent execs");
+        assert_eq!(mode_recent.approval_source, "full-access-mode");
+        assert!(!mode_recent.sandboxed);
+        assert!(
+            mode_recent
+                .actor
+                .as_deref()
+                .is_some_and(|a| a.starts_with("full_access_mode:"))
+        );
+
+        // 4) Even a client-sandboxed request runs unsandboxed in this mode.
+        let res = post_exec(
+            tok.secret.clone(),
+            json!({
+                "root": "work",
+                "cwd": "mode-proj",
+                "mode": "cmd",
+                "command": "echo mode-flip",
+                "unsandboxed": false,
+            }),
+        )
+        .await;
+        assert_ne!(res["status"], "awaiting_approval");
+        let recent = controller.snapshot().recent_execs;
+        let flip_recent = recent
+            .iter()
+            .find(|r| r.job_id == res["job_id"].as_str().unwrap())
+            .expect("flip job in recent execs");
+        assert!(!flip_recent.sandboxed);
+
+        // 5) Turbo outranks the mode in attribution (D-T03).
+        controller.grant_turbo(&tok.token.id).unwrap();
+        let res = post_exec(tok.secret.clone(), unsandboxed_job.clone()).await;
+        assert_ne!(res["status"], "awaiting_approval");
+        let recent = controller.snapshot().recent_execs;
+        let turbo_recent = recent
+            .iter()
+            .find(|r| r.job_id == res["job_id"].as_str().unwrap())
+            .expect("turbo job in recent execs");
+        assert_eq!(turbo_recent.approval_source, "turbo");
+        assert!(controller.revoke_turbo(&tok.token.id, false));
+
+        // 6) Mode back to Sandboxed: prompts return (downgrade is live).
+        controller
+            .update_agent_token(
+                &tok.token.id,
+                AgentTokenUpdate {
+                    note: "mode-muse".into(),
+                    enabled: true,
+                    scopes: AgentTokenScopes {
+                        search: true,
+                        read: true,
+                        write: true,
+                        exec: true,
+                    },
+                    exec_mode: ExecMode::Sandboxed,
+                    roots: None,
+                },
+            )
+            .await
+            .unwrap();
+        let res = post_exec(tok.secret.clone(), unsandboxed_job.clone()).await;
+        assert_eq!(res["status"], "awaiting_approval");
+        let pending_id = controller.snapshot().pending_approvals[0].id.clone();
+        controller
+            .resolve_exec_approval(&pending_id, ApprovalDecision::Deny)
+            .unwrap();
+
+        controller.shutdown().await;
+        drop(controller);
         std::fs::remove_dir_all(home).unwrap();
     }
 
@@ -5221,6 +5419,7 @@ mod tests {
                     write: true,
                     exec: true,
                 },
+                exec_mode: crate::core::agent_tokens::ExecMode::Sandboxed,
                 roots: None,
             })
             .await
@@ -5423,6 +5622,7 @@ mod tests {
                     write: true,
                     exec: true,
                 },
+                exec_mode: crate::core::agent_tokens::ExecMode::Sandboxed,
                 roots: None,
             })
             .await
@@ -5436,6 +5636,7 @@ mod tests {
                     write: true,
                     exec: true,
                 },
+                exec_mode: crate::core::agent_tokens::ExecMode::Sandboxed,
                 roots: None,
             })
             .await
