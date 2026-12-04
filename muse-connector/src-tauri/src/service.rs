@@ -1051,6 +1051,24 @@ impl ServiceController {
         };
         match observed {
             Ok(observation) => {
+                // CONV-P02: a start() that relocated the preprod HTTPS port
+                // reports the effective port; persist it so the snapshot and
+                // the setup guide read the relocated port, not the stale one.
+                if let Some(effective) = observation.effective_https_port
+                    && let Err(error) = self.update_desktop(|state| {
+                        if state.provider.https_port == effective {
+                            Ok(false)
+                        } else {
+                            state.provider.https_port = effective;
+                            Ok(true)
+                        }
+                    })
+                {
+                    self.logs.runtime_entry(
+                        "warning",
+                        &format!("重定位端口 {effective} 持久化失败：{error}"),
+                    );
+                }
                 let health = if observation.configured && observation.online {
                     Health::Up
                 } else {
@@ -2775,6 +2793,7 @@ mod tests {
             online: true,
             url: Some("https://test.ts.net".into()),
             note: "configured".into(),
+            effective_https_port: None,
         };
         controller.publish(
             Health::Up,
@@ -2837,6 +2856,7 @@ mod tests {
             online: true,
             url: Some("https://test.ts.net".into()),
             note: "configured".into(),
+            effective_https_port: None,
         };
         controller.publish(
             Health::Up,
