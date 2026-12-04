@@ -112,7 +112,7 @@ export default function Roots({
                       variant="outline"
                       className={execEnabled ? "border-status-success text-status-success" : undefined}
                     >
-                      {execEnabled ? t("写受限沙箱") : t("已关闭")}
+                      {execEnabled ? t("默认沙箱") : t("已关闭")}
                     </Badge>
                   </div>
                   <p className="text-caption text-muted-foreground">
@@ -330,7 +330,7 @@ export default function Roots({
                 </>
               ) : null}
 
-              {/* 2b. Turbo mode: untimed auto-approve until turned off (memory-only) */}
+              {/* 2b. Turbo mode: untimed auto-approve grant (temporary path, persisted until revoked) */}
               {execEnabled ? (
                 <>
                   <Separator />
@@ -344,6 +344,7 @@ export default function Roots({
                           <Badge variant="outline" className="border-status-error text-status-error">
                             {t("无时间上限")}
                           </Badge>
+                          <Badge variant="outline">{t("临时授权路径")}</Badge>
                         </div>
                         <p className="text-caption text-muted-foreground">
                           {t("开启后，指定 Muse 的全部命令（含高风险与非沙箱）直接执行、无需审批，直至手动关闭；授权会保存，重启后仍然有效")}
@@ -406,6 +407,41 @@ export default function Roots({
                         ))}
                       </div>
                     ) : null}
+                  </div>
+                </>
+              ) : null}
+
+              {/* 2c. Full access: standing per-token mode (permanent path) */}
+              {execEnabled ? (
+                <>
+                  <Separator />
+                  <div className="flex flex-col gap-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-medium text-foreground">{t("完全访问（按令牌模式）")}</span>
+                      <Badge variant="outline" className="border-status-warning text-status-warning">
+                        {t("永久 · 按令牌")}
+                      </Badge>
+                    </div>
+                    <p className="text-caption text-muted-foreground">
+                      {t("完全访问保存在令牌上：该令牌的命令不经沙箱直接运行且无需审批，重启后仍然有效，直至您手动改回沙箱模式。它与 Turbo 相互独立：Turbo 是可随时开启/关闭的临时授权，完全访问是令牌的常驻模式。")}
+                    </p>
+                    <div className="flex flex-col gap-1.5">
+                      {snapshot.agent_tokens.filter((tok) => tok.scopes.exec).map((tok) => (
+                        <div key={tok.id} className="flex flex-wrap items-center gap-2">
+                          <span className="text-caption text-foreground">
+                            {tok.muse_name ?? tok.note ?? tok.token_hint}
+                          </span>
+                          {tok.exec_mode === "full_access" ? (
+                            <Badge variant="destructive">{t("完全访问 · 无沙箱")}</Badge>
+                          ) : (
+                            <Badge variant="secondary">{t("沙箱模式")}</Badge>
+                          )}
+                        </div>
+                      ))}
+                      <p className="text-caption text-muted-foreground">
+                        {t("在「连接」页的令牌行或编辑器中，可为每个令牌切换这两种模式。")}
+                      </p>
+                    </div>
                   </div>
                 </>
               ) : null}
