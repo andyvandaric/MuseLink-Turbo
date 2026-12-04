@@ -464,6 +464,12 @@ impl RuntimeProfile {
             Ok(())
         }
     }
+    /// Periodic update checks run only for the production profile:
+    /// development is simulated and pre-production is a fork rehearsal
+    /// build that must not chase upstream releases (D-P10).
+    pub fn auto_update_check_eligible(&self) -> bool {
+        self.is_production()
+    }
     /// Stricter gate for actions that belong to the production installation
     /// itself (autostart, legacy takeover/restore, in-app update install):
     /// only the real production profile may run them. Pre-production is an
@@ -645,6 +651,7 @@ mod tests {
         // while production-installation actions are blocked (require_production_only).
         assert!(profile.require_production().is_ok());
         assert!(profile.require_production_only().is_err());
+        assert!(!profile.auto_update_check_eligible());
         // No development seed and no fixture scope lock for preprod.
         profile.initialize_development().unwrap();
         assert!(!profile.config_path().exists());
