@@ -3303,6 +3303,7 @@ mod tests {
             url: Some("https://test.ts.net".into()),
             note: "configured".into(),
             effective_https_port: None,
+            relocated_from: None,
         };
         controller.publish(
             Health::Up,
@@ -3366,6 +3367,7 @@ mod tests {
             url: Some("https://test.ts.net".into()),
             note: "configured".into(),
             effective_https_port: None,
+            relocated_from: None,
         };
         controller.publish(
             Health::Up,

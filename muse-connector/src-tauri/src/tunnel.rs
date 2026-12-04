@@ -71,6 +71,11 @@ pub struct TunnelObservation {
     /// the service persists this port into the desktop state so the
     /// snapshot and the setup guide show the effective port.
     pub effective_https_port: Option<u16>,
+    /// CONV-P07: the user-configured port a relocation moved AWAY from,
+    /// when the running mapping sits on a different (effective) port.
+    /// observe() folds it into the note so the GUI states plainly that a
+    /// relocation happened and which port is actually serving.
+    pub relocated_from: Option<u16>,
 }
 
 impl TunnelObservation {
@@ -87,6 +92,7 @@ impl TunnelObservation {
                 "Development simulated connection; no public entry is created",
             ),
             effective_https_port: None,
+            relocated_from: None,
         }
     }
 }
@@ -435,6 +441,10 @@ pub struct TunnelManager {
     usage: TunnelUse,
     port: u16,
     current: ProviderSettings,
+    /// CONV-P07: last relocation (configured port moved away from), kept
+    /// until the tunnel stops or a start runs without relocating, so
+    /// every observation can state the effective port honestly.
+    relocated_from: Option<u16>,
 }
 impl TunnelManager {
     pub fn new(profile: RuntimeProfile) -> Self {
@@ -451,6 +461,7 @@ impl TunnelManager {
             usage: TunnelUse::Idle,
             port: 0,
             current: ProviderSettings::default(),
+            relocated_from: None,
         }
     }
     fn owner_path(&self) -> PathBuf {
@@ -580,6 +591,7 @@ impl TunnelManager {
                     match relocate_https_port(&cfg, port, configured_port, funnel) {
                         Ok(chosen) => {
                             if chosen != configured_port {
+                                self.relocated_from = Some(configured_port);
                                 relocated_port = Some(chosen);
                                 effective_settings.https_port = chosen;
                             }
@@ -591,6 +603,9 @@ impl TunnelManager {
                         }
                     }
                 } else {
+                    if self.profile.is_preprod() {
+                        self.relocated_from = None;
+                    }
                     configured_port
                 };
                 if defer_validation {
@@ -796,8 +811,33 @@ impl TunnelManager {
             TunnelUse::Idle | TunnelUse::ManagedChild => TunnelStopOutcome::Stopped,
         };
         self.usage = TunnelUse::Idle;
+        self.relocated_from = None;
         Ok(outcome)
     }
+    /// CONV-P07: when the running mapping sits on a relocated port, fold
+    /// the fact into the observation note (rendered by the setup guide,
+    /// the Connection page, and the tray tooltip): configured port,
+    /// effective port, and that the switch was automatic.
+    fn apply_relocation_note(&self, observation: &mut TunnelObservation) {
+        let Some(from) = self.relocated_from else {
+            return;
+        };
+        let effective = self.current.effective_https_port();
+        if !observation.configured || effective == from {
+            return;
+        }
+        observation.relocated_from = Some(from);
+        observation.effective_https_port = Some(effective);
+        let original = std::mem::take(&mut observation.note);
+        observation.note = msgf(
+            "HTTPS 端口 {} 不可用，已自动切换到端口 {} 继续运行。{}",
+            "HTTPS port {} was unavailable, so the app automatically switched to port {} and keeps running there. {}",
+            "HTTPS port {} was unavailable, so the app automatically switched to port {} and keeps running there. {}",
+            "HTTPS port {} was unavailable, so the app automatically switched to port {} and keeps running there. {}",
+            &[&from, &effective, &original],
+        );
+    }
+
     pub async fn observe(&mut self) -> Result<TunnelObservation, String> {
         if self.profile.is_development() {
             return Ok(TunnelObservation::simulated(self.usage != TunnelUse::Idle));
@@ -808,16 +848,18 @@ impl TunnelManager {
             let cfg = self
                 .mapping_status(if funnel { "funnel" } else { "serve" })
                 .await?;
-            return Ok(evaluate_tailscale_status(
+            let mut observation = evaluate_tailscale_status(
                 &cfg,
                 true,
                 self.port,
                 self.current.effective_https_port(),
                 funnel,
-            ));
+            );
+            self.apply_relocation_note(&mut observation);
+            return Ok(observation);
         }
         let https_port = self.current.effective_https_port();
-        match self.current.kind {
+        let mut result = match self.current.kind {
             ProviderKind::Tailscale => observe_tailscale(self.port, https_port).await,
             ProviderKind::TailscaleServe => observe_tailscale_serve(self.port, https_port).await,
             ProviderKind::CloudflareNamed => {
@@ -854,6 +896,7 @@ impl TunnelManager {
                     online: ready,
                     url,
                     effective_https_port: None,
+                    relocated_from: None,
                     note: if ready {
                         msg(
                             "Cloudflare 边缘连接已就绪",
@@ -878,7 +921,13 @@ impl TunnelManager {
                     },
                 })
             }
+        };
+        if self.current.kind.is_tailscale()
+            && let Ok(observation) = &mut result
+        {
+            self.apply_relocation_note(observation);
         }
+        result
     }
     pub fn adopt_pending_owner(&mut self, settings: &ProviderSettings, port: u16) {
         self.port = port;
@@ -1138,6 +1187,7 @@ fn evaluate_tailscale_status(
             online,
             url,
             effective_https_port: None,
+            relocated_from: None,
             note: if !online {
                 msg(
                     "Tailscale 节点未在线",
@@ -1183,6 +1233,7 @@ fn evaluate_tailscale_status(
             online,
             url,
             effective_https_port: None,
+            relocated_from: None,
             note: if !online {
                 msg(
                     "Tailscale 节点未在线",
@@ -1470,6 +1521,47 @@ mod tests {
         let cfg = foreign_funnel_cfg(&[8443]);
         assert_eq!(relocate_https_port(&cfg, 18796, 443, true).unwrap(), 10000);
         assert_eq!(relocate_https_port(&cfg, 18796, 8443, true).unwrap(), 10000);
+    }
+    #[test]
+    fn relocation_note_states_configured_and_effective_ports() {
+        // CONV-P07: the observation note must tell the user plainly that a
+        // relocation happened and which port is actually serving.
+        crate::profile::set_current_language(crate::profile::Language::English);
+        let mut manager = TunnelManager::new(RuntimeProfile {
+            kind: crate::profile::ProfileKind::Preprod,
+            home: std::env::temp_dir().join("muselink-conv-p07-test"),
+            onboarding_qa: false,
+        });
+        manager.current = ProviderSettings {
+            kind: ProviderKind::Tailscale,
+            https_port: 10000,
+            ..Default::default()
+        };
+        manager.relocated_from = Some(443);
+        let mut observation = TunnelObservation {
+            cloudflare_diagnostic: None,
+            configured: true,
+            online: true,
+            url: Some("https://node.example.ts.net:10000".into()),
+            note: "The tunnel is configured; the public origin is not verified yet".into(),
+            effective_https_port: None,
+            relocated_from: None,
+        };
+        manager.apply_relocation_note(&mut observation);
+        assert_eq!(observation.relocated_from, Some(443));
+        assert_eq!(observation.effective_https_port, Some(10000));
+        assert!(
+            observation.note.starts_with(
+                "HTTPS port 443 was unavailable, so the app automatically switched to port 10000"
+            ),
+            "note was: {}",
+            observation.note
+        );
+        // No relocation recorded -> note untouched.
+        manager.relocated_from = None;
+        let before = observation.note.clone();
+        manager.apply_relocation_note(&mut observation);
+        assert_eq!(observation.note, before);
     }
     #[test]
     fn preprod_relocation_heals_funnel_illegal_persisted_port() {
