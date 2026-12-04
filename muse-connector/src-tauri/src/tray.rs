@@ -196,15 +196,29 @@ pub fn show_main(app: &AppHandle) {
             return;
         }
         if let Err(error) = open_main(&handle) {
-            state
-                .logs
-                .runtime_entry("error", &crate::profile::msgf("无法打开主窗口：{}", "Could not open the main window: {}", "Could not open the main window: {}", "Could not open the main window: {}", &[&error]));
+            state.logs.runtime_entry(
+                "error",
+                &crate::profile::msgf(
+                    "无法打开主窗口：{}",
+                    "Could not open the main window: {}",
+                    "Could not open the main window: {}",
+                    "Could not open the main window: {}",
+                    &[&error],
+                ),
+            );
         }
     }) && let Some(state) = app.try_state::<Services>()
     {
-        state
-            .logs
-            .runtime_entry("error", &crate::profile::msgf("无法调度主窗口：{}", "Could not schedule the main window: {}", "Could not schedule the main window: {}", "Could not schedule the main window: {}", &[&error]));
+        state.logs.runtime_entry(
+            "error",
+            &crate::profile::msgf(
+                "无法调度主窗口：{}",
+                "Could not schedule the main window: {}",
+                "Could not schedule the main window: {}",
+                "Could not schedule the main window: {}",
+                &[&error],
+            ),
+        );
     }
 }
 

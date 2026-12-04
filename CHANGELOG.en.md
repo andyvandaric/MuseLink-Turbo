@@ -5,6 +5,7 @@
 This changelog tracks feature updates, security hardening, and bug fixes for MuseLink, kept in sync with repository pushes and releases.
 
 ## [Unreleased]
+- Fix: pre-production Funnel port relocation now only uses Funnel-legal ports (8443, 10000). Previously it could land on an illegal port such as 8445 and persist it, after which every later start was rejected by port validation. An already-persisted illegal port now heals automatically to the first usable legal port on the next start.
 - Fix: backend status, error, and log messages now fully follow the app language - no hardcoded Chinese remains in English mode (tunnel, service, commands, updater, legacy, and core runtimes all compose through the shared language cell).
 
 ### Added

@@ -548,7 +548,19 @@ impl TunnelManager {
             return self.observe().await;
         }
         self.configuration_conflict = false;
-        validate_provider(settings).inspect_err(|_| self.configuration_conflict = true)?;
+        // CONV-P06: for preprod Tailscale kinds the configured port may be a
+        // funnel-illegal value persisted by an earlier relocation (e.g.
+        // 8445); validation must judge the EFFECTIVE port after relocation,
+        // not kill the start before relocation can heal it. All other
+        // profiles and kinds validate upfront exactly as before.
+        let defer_validation = self.profile.is_preprod()
+            && matches!(
+                settings.kind,
+                ProviderKind::Tailscale | ProviderKind::TailscaleServe
+            );
+        if !defer_validation {
+            validate_provider(settings).inspect_err(|_| self.configuration_conflict = true)?;
+        }
         let mut created_here = false;
         let mut relocated_port: Option<u16> = None;
         match settings.kind {
@@ -581,6 +593,10 @@ impl TunnelManager {
                 } else {
                     configured_port
                 };
+                if defer_validation {
+                    validate_provider(&effective_settings)
+                        .inspect_err(|_| self.configuration_conflict = true)?;
+                }
                 if self.profile.is_preprod() && https_port == 443 {
                     // Hard invariant, unreachable by construction: the ladder
                     // skips 443, and validate_provider cannot bound this —
@@ -895,42 +911,75 @@ impl TunnelManager {
     }
 }
 
-/// Preprod HTTPS-port ladder (CONV-P02): 443 is never a candidate, so the
-/// D-P07 invariant (preprod never takes the production 443 mapping) holds by
-/// construction. Any other configured port is respected as the ladder start.
-/// A candidate is usable when matching_mapping accepts it: Ok(None) means
-/// free, Ok(Some) means the mapping already targets this app. Err means a
-/// foreign or conflicting structure owns the port, so the ladder advances.
-/// Ten candidates are tried before giving up with an honest error.
+/// Preprod HTTPS-port ladder (CONV-P02, corrected by CONV-P06): 443 is
+/// never a candidate, so the D-P07 invariant (preprod never takes the
+/// production 443 mapping) holds by construction. A candidate is usable
+/// when matching_mapping accepts it: Ok(None) means free, Ok(Some) means
+/// the mapping already targets this app; Err means a foreign or
+/// conflicting structure owns the port, so the ladder advances. Funnel
+/// mode only accepts 443/8443/10000, so its ladder is exactly
+/// {8443, 10000}; serve mode accepts any port and walks +1 from the
+/// configured port (or 8443), ten candidates, 443 skipped.
 fn relocate_https_port(
     cfg: &Value,
     local_port: u16,
     configured: u16,
     funnel: bool,
 ) -> Result<u16, String> {
-    let start = if configured == 443 { 8443 } else { configured };
-    for offset in 0..10u32 {
-        let candidate = start as u32 + offset;
-        if candidate > u16::MAX as u32 {
-            break;
+    // CONV-P06: Funnel only accepts 443, 8443, and 10000 (the same set
+    // validate_provider encodes, a Tailscale platform constraint). The
+    // funnel ladder is therefore exactly the legal non-443 set, in order:
+    // a configured legal port is kept when usable (a working mapping never
+    // moves); any other configured value - including a funnel-illegal port
+    // persisted by the pre-fix ladder, such as 8445 - heals to the first
+    // usable legal port. Serve mode accepts any port, so its ladder keeps
+    // the +1 walk with 443 skipped.
+    let candidates: Vec<u16> = if funnel {
+        let mut ordered: Vec<u16> = Vec::new();
+        if matches!(configured, 8443 | 10000) {
+            ordered.push(configured);
         }
-        // 443 is skipped explicitly, not just as a start value: a serve-mode
-        // ladder starting below 443 (any port is legal there) must never
-        // climb onto the production port mid-ladder either.
-        if candidate == 443 {
-            continue;
+        for port in [8443u16, 10000] {
+            if !ordered.contains(&port) {
+                ordered.push(port);
+            }
         }
-        if matching_mapping(cfg, local_port, candidate as u16, funnel).is_ok() {
-            return Ok(candidate as u16);
+        ordered
+    } else {
+        let start = if configured == 443 { 8443 } else { configured };
+        (0..10u32)
+            .filter_map(|offset| {
+                let candidate = start as u32 + offset;
+                if candidate > u16::MAX as u32 || candidate == 443 {
+                    None
+                } else {
+                    Some(candidate as u16)
+                }
+            })
+            .collect()
+    };
+    for candidate in candidates {
+        if matching_mapping(cfg, local_port, candidate, funnel).is_ok() {
+            return Ok(candidate);
         }
     }
-    Err(msgf(
-        "预生产环境从 HTTPS 端口 {} 起连续 10 个候选端口均被占用或结构冲突，无法自动重定位",
-        "All 10 candidate ports from HTTPS port {} up are occupied or structurally conflicting in preprod; automatic relocation failed",
-        "All 10 candidate ports from HTTPS port {} up are occupied or structurally conflicting in preprod; automatic relocation failed",
-        "All 10 candidate ports from HTTPS port {} up are occupied or structurally conflicting in preprod; automatic relocation failed",
-        &[&start],
-    ))
+    if funnel {
+        Err(msg(
+            "预生产环境 Funnel 合法端口 8443 与 10000 均被占用或结构冲突，无法自动重定位",
+            "Both funnel-legal ports (8443 and 10000) are occupied or structurally conflicting in preprod; automatic relocation failed",
+            "Both funnel-legal ports (8443 and 10000) are occupied or structurally conflicting in preprod; automatic relocation failed",
+            "Both funnel-legal ports (8443 and 10000) are occupied or structurally conflicting in preprod; automatic relocation failed",
+        ))
+    } else {
+        let start = if configured == 443 { 8443 } else { configured };
+        Err(msgf(
+            "预生产环境从 HTTPS 端口 {} 起连续 10 个候选端口均被占用或结构冲突，无法自动重定位",
+            "All 10 candidate ports from HTTPS port {} up are occupied or structurally conflicting in preprod; automatic relocation failed",
+            "All 10 candidate ports from HTTPS port {} up are occupied or structurally conflicting in preprod; automatic relocation failed",
+            "All 10 candidate ports from HTTPS port {} up are occupied or structurally conflicting in preprod; automatic relocation failed",
+            &[&start],
+        ))
+    }
 }
 
 // Keep the whole selected listener, including host names and handler options. Other
@@ -1415,9 +1464,31 @@ mod tests {
     }
     #[test]
     fn preprod_relocation_advances_past_foreign_mapping() {
+        // CONV-P06: the funnel ladder is the legal set {8443, 10000}; with
+        // 8443 foreign-owned the winner is 10000. (The pre-fix ladder walked
+        // +1 and landed on 8444, a funnel-illegal port.)
         let cfg = foreign_funnel_cfg(&[8443]);
-        assert_eq!(relocate_https_port(&cfg, 18796, 443, true).unwrap(), 8444);
-        assert_eq!(relocate_https_port(&cfg, 18796, 8443, true).unwrap(), 8444);
+        assert_eq!(relocate_https_port(&cfg, 18796, 443, true).unwrap(), 10000);
+        assert_eq!(relocate_https_port(&cfg, 18796, 8443, true).unwrap(), 10000);
+    }
+    #[test]
+    fn preprod_relocation_heals_funnel_illegal_persisted_port() {
+        // CONV-P06 regression: the pre-fix ladder persisted 8445 for Bos's
+        // node (8443 = 9Router, 8444 = musegitd mappings); every later start
+        // then died in validate_provider. A funnel-illegal configured port
+        // must heal to the first usable legal port.
+        let empty = json!({"Web":{},"TCP":{},"AllowFunnel":{}});
+        assert_eq!(
+            relocate_https_port(&empty, 18796, 8445, true).unwrap(),
+            8443
+        );
+        let cfg = foreign_funnel_cfg(&[8443]);
+        assert_eq!(relocate_https_port(&cfg, 18796, 8445, true).unwrap(), 10000);
+        // A legal configured port is kept when usable (stability).
+        assert_eq!(
+            relocate_https_port(&empty, 18796, 10000, true).unwrap(),
+            10000
+        );
     }
     #[test]
     fn preprod_relocation_keeps_free_or_own_port() {
@@ -1439,9 +1510,13 @@ mod tests {
     }
     #[test]
     fn preprod_relocation_errors_when_ladder_exhausted() {
+        // Funnel: both legal ports foreign-owned.
+        let cfg = foreign_funnel_cfg(&[8443, 10000]);
+        assert!(relocate_https_port(&cfg, 18796, 443, true).is_err());
+        // Serve: the whole +1 ladder foreign-owned.
         let all: Vec<u16> = (8443..=8452).collect();
         let cfg = foreign_funnel_cfg(&all);
-        assert!(relocate_https_port(&cfg, 18796, 443, true).is_err());
+        assert!(relocate_https_port(&cfg, 18796, 443, false).is_err());
     }
     #[tokio::test]
     async fn only_confirmed_created_mappings_are_removed() {
