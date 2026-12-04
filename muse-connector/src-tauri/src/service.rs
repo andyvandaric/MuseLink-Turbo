@@ -5387,6 +5387,129 @@ mod tests {
 
     #[cfg(windows)]
     #[tokio::test]
+    async fn turbo_persistence_abort_then_grant_keeps_both_grants() {
+        use crate::core::agent_tokens::{AgentTokenDraft, AgentTokenScopes};
+
+        let profile = profile();
+        let home = profile.home.clone();
+        profile.initialize_development().unwrap();
+        let controller = ServiceController::open_inner(profile.clone(), Some(0));
+        controller
+            .save_file_access(AccessPolicy {
+                mode: ScopeMode::Folders,
+                roots: [("work".into(), home.join("files"))].into(),
+                search: GrantScope::Folders,
+                read: GrantScope::Folders,
+                write: GrantScope::Folders,
+                ..AccessPolicy::default()
+            })
+            .await
+            .unwrap();
+        controller.set_exec_enabled(true).await.unwrap();
+
+        let make_token = |note: &str| AgentTokenDraft {
+            note: note.into(),
+            scopes: AgentTokenScopes {
+                search: true,
+                read: true,
+                write: true,
+                exec: true,
+            },
+            exec_mode: crate::core::agent_tokens::ExecMode::Sandboxed,
+            roots: None,
+        };
+
+        let tok_a = controller
+            .create_agent_token(make_token("persist-a"))
+            .await
+            .unwrap();
+        let tok_b = controller
+            .create_agent_token(make_token("persist-b"))
+            .await
+            .unwrap();
+        controller.toggle(true).await.unwrap();
+        controller.grant_turbo(&tok_a.token.id).unwrap();
+
+        // Connection pause: abort_all clears the in-memory map only.
+        controller.toggle(false).await.unwrap();
+        assert!(controller.snapshot().turbo_grants.is_empty());
+
+        // Granting B on the lagging map must not drop A from the store.
+        controller.grant_turbo(&tok_b.token.id).unwrap();
+        controller.toggle(true).await.unwrap();
+        let grants = controller.snapshot().turbo_grants;
+        assert_eq!(grants.len(), 2, "both grants survive the abort+grant cycle");
+
+        controller.shutdown().await;
+        drop(controller);
+        let reopened = ServiceController::open_inner(profile.clone(), Some(0));
+        assert_eq!(reopened.snapshot().turbo_grants.len(), 2);
+        reopened.shutdown().await;
+        drop(reopened);
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn turbo_persistence_abort_then_revoke_stays_revoked() {
+        use crate::core::agent_tokens::{AgentTokenDraft, AgentTokenScopes};
+
+        let profile = profile();
+        let home = profile.home.clone();
+        profile.initialize_development().unwrap();
+        let controller = ServiceController::open_inner(profile.clone(), Some(0));
+        controller
+            .save_file_access(AccessPolicy {
+                mode: ScopeMode::Folders,
+                roots: [("work".into(), home.join("files"))].into(),
+                search: GrantScope::Folders,
+                read: GrantScope::Folders,
+                write: GrantScope::Folders,
+                ..AccessPolicy::default()
+            })
+            .await
+            .unwrap();
+        controller.set_exec_enabled(true).await.unwrap();
+
+        let make_token = |note: &str| AgentTokenDraft {
+            note: note.into(),
+            scopes: AgentTokenScopes {
+                search: true,
+                read: true,
+                write: true,
+                exec: true,
+            },
+            exec_mode: crate::core::agent_tokens::ExecMode::Sandboxed,
+            roots: None,
+        };
+
+        let tok_a = controller
+            .create_agent_token(make_token("persist-a"))
+            .await
+            .unwrap();
+        controller.toggle(true).await.unwrap();
+        controller.grant_turbo(&tok_a.token.id).unwrap();
+
+        // Connection pause clears memory; the store still holds A.
+        controller.toggle(false).await.unwrap();
+        assert!(controller.snapshot().turbo_grants.is_empty());
+
+        // A revoke issued on the lagging map must still land - and stick.
+        assert!(controller.revoke_turbo(&tok_a.token.id, false));
+        controller.toggle(true).await.unwrap();
+        assert!(controller.snapshot().turbo_grants.is_empty());
+
+        controller.shutdown().await;
+        drop(controller);
+        let reopened = ServiceController::open_inner(profile.clone(), Some(0));
+        assert!(reopened.snapshot().turbo_grants.is_empty());
+        reopened.shutdown().await;
+        drop(reopened);
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
     async fn turbo_mode_extended_behaviors() {
         use crate::core::agent_tokens::{AgentTokenDraft, AgentTokenScopes};
         use crate::core::remote_approval::RemoteApprovalMode;

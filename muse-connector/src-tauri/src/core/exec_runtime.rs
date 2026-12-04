@@ -989,6 +989,11 @@ impl ExecRuntime {
                 "This Muse token does not currently have command execution permission",
             ));
         }
+        // CONV-P08-a: reconcile with the persisted store before
+        // mutating - after an abort_all the in-memory map can lag the
+        // file, and persisting a lagging map would silently drop
+        // grants that were never revoked.
+        self.reload_turbo_grants();
         let grant_id = format!("tbg_{}", &token::generate()[..16]);
         let token_label = principal.display_label();
         let created_at = now_iso();
@@ -1047,6 +1052,10 @@ impl ExecRuntime {
         abort_running: bool,
         actor: ApprovalActor,
     ) -> bool {
+        // CONV-P08-a: a revoke issued while the in-memory map lags the
+        // persisted store (post-abort) must still find and remove the
+        // grant, or the revocation would be lost on the next resume.
+        self.reload_turbo_grants();
         let now = Instant::now();
         let mut state = self.state.lock().unwrap();
         let outcome = state.prune_locked(now);
@@ -1097,6 +1106,7 @@ impl ExecRuntime {
     }
 
     pub(crate) fn revoke_all_turbo(&self, abort_running: bool, actor: ApprovalActor) -> usize {
+        self.reload_turbo_grants();
         let tokens: Vec<String> = {
             let state = self.state.lock().unwrap();
             state.turbo_grants.keys().cloned().collect()
