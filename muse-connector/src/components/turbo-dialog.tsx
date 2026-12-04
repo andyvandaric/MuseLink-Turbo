@@ -97,7 +97,7 @@ export default function TurboDialog({
             <span>{t("要开启 Turbo 模式吗？")}</span>
           </DialogTitle>
           <DialogDescription className="text-caption leading-[21px] text-muted-foreground">
-            {t("选定的 Muse 令牌将直接运行全部命令（含高风险与非沙箱命令），无时间上限，直至您手动关闭；重启或暂停连接后自动关闭。")}
+            {t("选定的 Muse 令牌将直接运行全部命令（含高风险与非沙箱命令），无时间上限，直至您手动关闭；授权会保存到本机，重启应用后仍然有效。")}
           </DialogDescription>
         </DialogHeader>
 
@@ -139,9 +139,9 @@ export default function TurboDialog({
                 <TimerOff className="size-4" />
               </div>
               <div className="min-w-0">
-                <div className="text-sm font-medium text-foreground">{t("没有到期时间，但只存内存")}</div>
+                <div className="text-sm font-medium text-foreground">{t("没有到期时间，授权会保存")}</div>
                 <p className="text-caption leading-5 text-muted-foreground">
-                  {t("Turbo 不会自动到期；关闭窗口不影响，但重启应用或暂停连接即自动关闭。您可随时在本页、托盘提示或远程审批控制台中将其关闭（远程端只能关闭，不能开启）。")}
+                  {t("Turbo 不会自动到期；关闭窗口不影响，重启应用后仍然有效。暂停连接只会暂时中止命令，恢复后授权继续生效。您可随时在本页、托盘提示或远程审批控制台中将其关闭（远程端只能关闭，不能开启）。")}
                 </p>
               </div>
             </div>
@@ -167,7 +167,7 @@ export default function TurboDialog({
                   </span>
                 </TooltipTrigger>
                 <TooltipContent className="max-w-80 leading-relaxed">
-                  {t("风险与免责声明：Turbo 期间命令不再逐次确认，可能带来敏感数据丢失或泄露、提示注入（Prompt Injection）被利用等高危风险。授权仅存内存且随时可一键关闭，开启后产生的一切后果由您自行承担。")}
+                  {t("风险与免责声明：Turbo 期间命令不再逐次确认，可能带来敏感数据丢失或泄露、提示注入（Prompt Injection）被利用等高危风险。授权会保存到本机且随时可一键关闭，开启后产生的一切后果由您自行承担。")}
                 </TooltipContent>
               </Tooltip>
               {ackAfter}

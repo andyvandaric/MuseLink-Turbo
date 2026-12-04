@@ -346,7 +346,7 @@ export default function Roots({
                           </Badge>
                         </div>
                         <p className="text-caption text-muted-foreground">
-                          {t("开启后，指定 Muse 的全部命令（含高风险与非沙箱）直接执行、无需审批，直至手动关闭；重启或暂停后自动关闭")}
+                          {t("开启后，指定 Muse 的全部命令（含高风险与非沙箱）直接执行、无需审批，直至手动关闭；授权会保存，重启后仍然有效")}
                         </p>
                       </div>
                       <Switch
