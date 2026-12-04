@@ -140,7 +140,6 @@ impl Language {
     }
 }
 
-
 /// CONV-P04 shared language cell: the one process-wide source of the app
 /// language for backend-composed strings. ServiceController seeds it at
 /// open from the loaded desktop state and updates it in save_language, so
@@ -704,11 +703,25 @@ mod tests {
     fn msgf_substitutes_positionally_per_language() {
         let args: &[&dyn std::fmt::Display] = &[&8443, &"x"];
         assert_eq!(
-            msgf_for(Language::English, "端口 {} 与 {}", "port {} and {}", "port {} and {}", "port {} and {}", args),
+            msgf_for(
+                Language::English,
+                "端口 {} 与 {}",
+                "port {} and {}",
+                "port {} and {}",
+                "port {} and {}",
+                args
+            ),
             "port 8443 and x"
         );
         assert_eq!(
-            msgf_for(Language::Chinese, "端口 {} 与 {}", "port {} and {}", "port {} and {}", "port {} and {}", args),
+            msgf_for(
+                Language::Chinese,
+                "端口 {} 与 {}",
+                "port {} and {}",
+                "port {} and {}",
+                "port {} and {}",
+                args
+            ),
             "端口 8443 与 x"
         );
     }
@@ -727,21 +740,67 @@ mod tests {
     #[test]
     fn no_hardcoded_cjk_outside_localization_calls() {
         const UNCONVERTED_FILES: &[&str] = &[
-            "capabilities.rs", "clipboard.rs", "core/access.rs",
-            "core/access_runtime.rs", "core/agent_tokens.rs", "core/api.rs",
-            "core/audit.rs", "core/config.rs", "core/exec_runtime.rs",
-            "core/index_storage.rs", "core/path_guard.rs",
-            "core/remote_approval.rs", "core/remote_approval_api.rs",
-            "core/search.rs", "core/storage.rs", "core/token.rs",
-            "legacy.rs", "lib.rs", "profile.rs", "service.rs", "tray.rs",
+            "capabilities.rs",
+            "clipboard.rs",
+            "core/access.rs",
+            "core/access_runtime.rs",
+            "core/agent_tokens.rs",
+            "core/api.rs",
+            "core/audit.rs",
+            "core/config.rs",
+            "core/exec_runtime.rs",
+            "core/index_storage.rs",
+            "core/path_guard.rs",
+            "core/remote_approval.rs",
+            "core/remote_approval_api.rs",
+            "core/search.rs",
+            "core/storage.rs",
+            "core/token.rs",
+            "legacy.rs",
+            "lib.rs",
+            "profile.rs",
+            "service.rs",
+            "tray.rs",
             "updater.rs",
         ];
         fn scan(path: &std::path::Path, rel: &str, out: &mut Vec<String>) {
             let Ok(text) = std::fs::read_to_string(path) else {
                 return;
             };
+            // Exempt spans: the argument lists of msg(/msgf(/.text( calls
+            // (rustfmt splits them across lines, so line matching is not
+            // enough). Span ends at the call's matching close paren;
+            // parentheses inside the message strings are balanced.
+            let bytes = text.as_bytes();
+            let mut exempt = vec![false; bytes.len()];
+            for needle in ["msg(", "msgf(", ".text("] {
+                let mut at = 0usize;
+                while let Some(found) = text[at..].find(needle) {
+                    let open = at + found + needle.len() - 1;
+                    let mut depth = 0i32;
+                    let mut i = open;
+                    while i < bytes.len() {
+                        match bytes[i] {
+                            b'(' => depth += 1,
+                            b')' => {
+                                depth -= 1;
+                                if depth == 0 {
+                                    break;
+                                }
+                            }
+                            _ => {}
+                        }
+                        i += 1;
+                    }
+                    for slot in exempt.iter_mut().take(i.min(bytes.len() - 1) + 1).skip(open) {
+                        *slot = true;
+                    }
+                    at = open + 1;
+                }
+            }
             let mut depth = 0i32;
             let mut in_tests = false;
+            let mut offset = 0usize;
             for (n, line) in text.lines().enumerate() {
                 if line.contains("mod tests {") {
                     in_tests = true;
@@ -752,26 +811,20 @@ mod tests {
                     if depth <= 0 && n > 0 {
                         in_tests = false;
                     }
+                    offset += line.len() + 1;
                     continue;
                 }
-                let trimmed = line.trim_start();
-                if trimmed.starts_with("//") {
-                    continue;
+                if !line.trim_start().starts_with("//") && !line.contains("i18n-allow") {
+                    for (j, ch) in line.char_indices() {
+                        if ('\u{4e00}'..='\u{9fff}').contains(&ch)
+                            && !exempt.get(offset + j).copied().unwrap_or(false)
+                        {
+                            out.push(format!("{rel}:{}", n + 1));
+                            break;
+                        }
+                    }
                 }
-                let has_cjk = line
-                    .chars()
-                    .any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c));
-                if !has_cjk {
-                    continue;
-                }
-                if line.contains("msg(")
-                    || line.contains("msgf(")
-                    || line.contains(".text(")
-                    || line.contains("i18n-allow")
-                {
-                    continue;
-                }
-                out.push(format!("{rel}:{}", n + 1));
+                offset += line.len() + 1;
             }
         }
         fn walk(dir: &std::path::Path, base: &std::path::Path, out: &mut Vec<String>) {
