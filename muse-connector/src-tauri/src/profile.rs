@@ -837,7 +837,6 @@ mod tests {
     fn no_hardcoded_cjk_outside_localization_calls() {
         const UNCONVERTED_FILES: &[&str] = &[
             "capabilities.rs",
-            "clipboard.rs",
             "core/access.rs",
             "core/access_runtime.rs",
             "core/agent_tokens.rs",
@@ -852,10 +851,7 @@ mod tests {
             "core/search.rs",
             "core/storage.rs",
             "core/token.rs",
-            "legacy.rs",
             "lib.rs",
-            "profile.rs",
-            "service.rs",
             "tray.rs",
         ];
         fn scan(path: &std::path::Path, rel: &str, out: &mut Vec<String>) {
