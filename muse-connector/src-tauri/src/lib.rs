@@ -276,12 +276,12 @@ fn copy_secret_to_window(window: &tauri::WebviewWindow, secret: &str) -> Result<
     #[cfg(windows)]
     {
         let owner = window.hwnd().map_err(|_| "无法读取连接器窗口")?;
-        clipboard::copy_secret(owner.0, secret).map_err(str::to_owned)
+        clipboard::copy_secret(owner.0, secret)
     }
     #[cfg(not(windows))]
     {
         let _ = window;
-        clipboard::copy_secret(secret).map_err(str::to_owned)
+        clipboard::copy_secret(secret)
     }
 }
 #[tauri::command]

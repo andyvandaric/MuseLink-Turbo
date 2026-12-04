@@ -429,7 +429,12 @@ impl RuntimeProfile {
             .find(|p| p[0] == "--profile")
             .map(|p| p[1].as_str());
         if cfg!(debug_assertions) && requested == Some("production") {
-            return Err("调试版本不能操作生产 profile".into());
+            return Err(msg(
+                "调试版本不能操作生产 profile",
+                "A debug build cannot operate the production profile",
+                "A debug build cannot operate the production profile",
+                "A debug build cannot operate the production profile",
+            ));
         }
         let onboarding_qa = requested == Some("onboarding-qa");
         let preprod = requested == Some("preprod");
@@ -447,7 +452,12 @@ impl RuntimeProfile {
             ]
             .contains(&p)
         }) {
-            return Err("未知运行 profile".into());
+            return Err(msg(
+                "未知运行 profile",
+                "Unknown runtime profile",
+                "Unknown runtime profile",
+                "Unknown runtime profile",
+            ));
         }
         let home = if development {
             std::env::var_os("MUSE_CONNECTOR_DEV_HOME")
@@ -488,7 +498,12 @@ impl RuntimeProfile {
         if !profile.is_production()
             && same_location(&profile.home, &crate::core::config::bridge_home())
         {
-            return Err("开发数据目录不能指向生产目录".into());
+            return Err(msg(
+                "开发数据目录不能指向生产目录",
+                "The development data directory cannot point at the production directory",
+                "The development data directory cannot point at the production directory",
+                "The development data directory cannot point at the production directory",
+            ));
         }
         Ok(profile)
     }
@@ -530,7 +545,12 @@ impl RuntimeProfile {
     }
     pub fn require_production(&self) -> Result<(), String> {
         if self.is_development() {
-            Err("开发模式使用模拟适配器，禁止修改生产任务、隧道与自启项".into())
+            Err(msg(
+                "开发模式使用模拟适配器，禁止修改生产任务、隧道与自启项",
+                "Development mode uses simulated adapters; changing production tasks, tunnels, and autostart entries is forbidden",
+                "Development mode uses simulated adapters; changing production tasks, tunnels, and autostart entries is forbidden",
+                "Development mode uses simulated adapters; changing production tasks, tunnels, and autostart entries is forbidden",
+            ))
         } else {
             Ok(())
         }
@@ -549,18 +569,42 @@ impl RuntimeProfile {
         if self.is_production() {
             Ok(())
         } else {
-            Err("该操作仅适用于生产 profile".into())
+            Err(msg(
+                "该操作仅适用于生产 profile",
+                "This operation only applies to the production profile",
+                "This operation only applies to the production profile",
+                "This operation only applies to the production profile",
+            ))
         }
     }
     pub fn validate_config_scope(&self, config: &BridgeConfig) -> Result<(), String> {
         if !self.is_development() {
             return Ok(());
         }
-        let base = std::fs::canonicalize(&self.home).map_err(|_| "开发数据目录不可用")?;
+        let base = std::fs::canonicalize(&self.home).map_err(|_| {
+            msg(
+                "开发数据目录不可用",
+                "The development data directory is unavailable",
+                "The development data directory is unavailable",
+                "The development data directory is unavailable",
+            )
+        })?;
         for root in config.roots.values() {
-            let resolved = std::fs::canonicalize(root).map_err(|_| "开发测试目录不存在")?;
+            let resolved = std::fs::canonicalize(root).map_err(|_| {
+                msg(
+                    "开发测试目录不存在",
+                    "The development test directory does not exist",
+                    "The development test directory does not exist",
+                    "The development test directory does not exist",
+                )
+            })?;
             if !resolved.starts_with(&base) {
-                return Err("开发模式只允许开放独立开发数据目录内的测试文件夹".into());
+                return Err(msg(
+                    "开发模式只允许开放独立开发数据目录内的测试文件夹",
+                    "Development mode may only share test folders inside the separate development data directory",
+                    "Development mode may only share test folders inside the separate development data directory",
+                    "Development mode may only share test folders inside the separate development data directory",
+                ));
             }
         }
         Ok(())
@@ -590,29 +634,56 @@ impl RuntimeProfile {
         match std::fs::read_to_string(self.state_path()) {
             Ok(raw) => {
                 let cleaned = raw.trim_start_matches('\u{feff}');
-                let value: serde_json::Value = serde_json::from_str(cleaned)
-                    .map_err(|_| "桌面状态损坏，请先修复或恢复配置".to_string())?;
+                let value: serde_json::Value = serde_json::from_str(cleaned).map_err(|_| {
+                    msg(
+                        "桌面状态损坏，请先修复或恢复配置",
+                        "The desktop state is corrupted; repair or restore the configuration first",
+                        "The desktop state is corrupted; repair or restore the configuration first",
+                        "The desktop state is corrupted; repair or restore the configuration first",
+                    )
+                })?;
                 let legacy_api_explicit = value
                     .as_object()
                     .is_some_and(|map| map.contains_key("legacy_api_enabled"));
-                let state: DesktopState = serde_json::from_value(value)
-                    .map_err(|_| "桌面状态损坏，请先修复或恢复配置".to_string())?;
+                let state: DesktopState = serde_json::from_value(value).map_err(|_| {
+                    msg(
+                        "桌面状态损坏，请先修复或恢复配置",
+                        "The desktop state is corrupted; repair or restore the configuration first",
+                        "The desktop state is corrupted; repair or restore the configuration first",
+                        "The desktop state is corrupted; repair or restore the configuration first",
+                    )
+                })?;
                 if state.schema_version != 1 {
-                    return Err("桌面状态版本不受支持".into());
+                    return Err(msg(
+                        "桌面状态版本不受支持",
+                        "The desktop state version is not supported",
+                        "The desktop state version is not supported",
+                        "The desktop state version is not supported",
+                    ));
                 }
                 // 当前只有结构预留，不能通过编辑 JSON 获得尚未实施的 Agent 权限。
                 if !state.capabilities.is_empty()
                     || state.agent_token_ref.is_some()
                     || state.permission_mode != "request_approval"
                 {
-                    return Err("Agent 能力尚未启用，不能通过配置授予权限".into());
+                    return Err(msg(
+                        "Agent 能力尚未启用，不能通过配置授予权限",
+                        "Agent capabilities are not enabled yet; permissions cannot be granted through configuration",
+                        "Agent capabilities are not enabled yet; permissions cannot be granted through configuration",
+                        "Agent capabilities are not enabled yet; permissions cannot be granted through configuration",
+                    ));
                 }
                 Ok((state, legacy_api_explicit))
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 Ok((DesktopState::default(), false))
             }
-            Err(_) => Err("无法读取桌面状态".into()),
+            Err(_) => Err(msg(
+                "无法读取桌面状态",
+                "Could not read the desktop state",
+                "Could not read the desktop state",
+                "Could not read the desktop state",
+            )),
         }
     }
     pub fn save_desktop(&self, state: &DesktopState) -> Result<(), String> {
@@ -632,11 +703,25 @@ impl RuntimeProfile {
             &self.state_path(),
             &serde_json::to_vec_pretty(&value).map_err(|e| e.to_string())?,
         )
-        .map_err(|_| "保存桌面状态失败".into())
+        .map_err(|_| {
+            msg(
+                "保存桌面状态失败",
+                "Failed to save the desktop state",
+                "Failed to save the desktop state",
+                "Failed to save the desktop state",
+            )
+        })
     }
     pub fn initialize_development(&self) -> Result<(), String> {
         #[cfg(unix)]
-        token::prepare_home(&self.home).map_err(|_| "无法保护凭证目录权限".to_string())?;
+        token::prepare_home(&self.home).map_err(|_| {
+            msg(
+                "无法保护凭证目录权限",
+                "Could not protect the credential directory permissions",
+                "Could not protect the credential directory permissions",
+                "Could not protect the credential directory permissions",
+            )
+        })?;
         if !self.is_development() {
             return Ok(());
         }
@@ -647,7 +732,12 @@ impl RuntimeProfile {
             let canonical = std::fs::canonicalize(&sample).map_err(|e| e.to_string())?;
             let home = std::fs::canonicalize(&self.home).map_err(|e| e.to_string())?;
             if !canonical.starts_with(home) {
-                return Err("验收目录必须位于独立开发数据目录内".into());
+                return Err(msg(
+                    "验收目录必须位于独立开发数据目录内",
+                    "The QA directory must be inside the separate development data directory",
+                    "The QA directory must be inside the separate development data directory",
+                    "The QA directory must be inside the separate development data directory",
+                ));
             }
             match std::fs::OpenOptions::new()
                 .write(true)
@@ -673,8 +763,14 @@ impl RuntimeProfile {
                 .map_err(|e| e.to_string())?;
         }
         if !self.token_path().exists() {
-            token::save(&self.token_path(), &token::generate())
-                .map_err(|_| "初始化开发令牌失败".to_string())?;
+            token::save(&self.token_path(), &token::generate()).map_err(|_| {
+                msg(
+                    "初始化开发令牌失败",
+                    "Failed to initialize the development token",
+                    "Failed to initialize the development token",
+                    "Failed to initialize the development token",
+                )
+            })?;
         }
         Ok(())
     }
@@ -761,7 +857,6 @@ mod tests {
             "profile.rs",
             "service.rs",
             "tray.rs",
-            "updater.rs",
         ];
         fn scan(path: &std::path::Path, rel: &str, out: &mut Vec<String>) {
             let Ok(text) = std::fs::read_to_string(path) else {
@@ -792,7 +887,11 @@ mod tests {
                         }
                         i += 1;
                     }
-                    for slot in exempt.iter_mut().take(i.min(bytes.len() - 1) + 1).skip(open) {
+                    for slot in exempt
+                        .iter_mut()
+                        .take(i.min(bytes.len() - 1) + 1)
+                        .skip(open)
+                    {
                         *slot = true;
                     }
                     at = open + 1;
