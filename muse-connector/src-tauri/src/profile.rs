@@ -842,7 +842,7 @@ mod tests {
         assert_eq!(current_language(), Language::English);
     }
     /// CONV-P04 guard: no hardcoded CJK string may appear in production code
-    /// outside a localization call (msg/msgf/Language::text) — files still
+    /// outside a localization call (msg/msgf/msg_for/msgf_for/Language::text) — files still
     /// being converted are listed in UNCONVERTED_FILES and removed one by
     /// one as their chunk lands; the list must end empty. Lines that are
     /// genuinely not user-visible carry a trailing `i18n-allow` marker.
@@ -853,13 +853,14 @@ mod tests {
             let Ok(text) = std::fs::read_to_string(path) else {
                 return;
             };
-            // Exempt spans: the argument lists of msg(/msgf(/.text( calls
-            // (rustfmt splits them across lines, so line matching is not
-            // enough). Span ends at the call's matching close paren;
-            // parentheses inside the message strings are balanced.
+            // Exempt spans: the argument lists of msg(/msgf(/msg_for(/
+            // msgf_for(/.text( calls (rustfmt splits them across lines, so
+            // line matching is not enough). Span ends at the call's
+            // matching close paren; parentheses inside the message strings
+            // are balanced.
             let bytes = text.as_bytes();
             let mut exempt = vec![false; bytes.len()];
-            for needle in ["msg(", "msgf(", "msgf_for(", ".text(", "pick2("] {
+            for needle in ["msg(", "msgf(", "msg_for(", "msgf_for(", ".text(", "pick2("] {
                 let mut at = 0usize;
                 while let Some(found) = text[at..].find(needle) {
                     let open = at + found + needle.len() - 1;
