@@ -60,11 +60,12 @@ impl AgentTokenScopes {
     }
 }
 
-/// CONV-P08 (D-T02): per-token command execution mode, settable only
-/// from the local desktop token editor (AgentTokenUpdate via the Tauri
-/// command) - never through the agent API. Sandboxed is the historical
-/// behavior; FullAccess runs the token's jobs unsandboxed without
-/// approval prompts, attributed as approval_source "full-access-mode".
+/// CONV-P08 (D-T02), final model (Bos, 2026-12-04): per-token command
+/// execution mode, settable only from the local desktop GUI
+/// (AgentTokenUpdate via the Tauri command) - never through the agent
+/// API. The mode is the SANDBOX axis only: Sandboxed jobs always run
+/// sandboxed, FullAccess jobs always run unsandboxed. It never
+/// approves anything; approval is the separate Turbo axis.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum ExecMode {

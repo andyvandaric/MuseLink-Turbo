@@ -5155,6 +5155,10 @@ mod tests {
                 .as_deref()
                 .is_some_and(|a| a.starts_with("turbo:tbg_"))
         );
+        // Orthogonal axes (Bos's final model): this token is Sandboxed,
+        // so even under Turbo the job ran SANDBOXED - Turbo governed
+        // the approval only and never touched the sandbox flag.
+        assert!(turbo_recent.sandboxed);
         // Counter on the grant view reflects the auto-approved job.
         assert_eq!(controller.snapshot().turbo_grants[0].jobs_approved, 1);
 
@@ -5218,7 +5222,7 @@ mod tests {
 
     #[cfg(windows)]
     #[tokio::test]
-    async fn exec_mode_full_access_attribution_and_precedence() {
+    async fn exec_mode_and_turbo_are_orthogonal_axes() {
         use crate::core::agent_tokens::{
             AgentTokenDraft, AgentTokenScopes, AgentTokenUpdate, ExecMode,
         };
@@ -5317,24 +5321,27 @@ mod tests {
             .await
             .unwrap();
 
-        // 3) FullAccess: auto-approved, attributed to the mode, unsandboxed.
+        // 3) Combo FullAccess x no Turbo: the mode does NOT approve.
+        // The job prompts; after a manual approval it runs UNSANDBOXED
+        // (mode axis), with the approval attributed to the approval
+        // axis ("approved_once"), never to the mode.
         let res = post_exec(tok.secret.clone(), unsandboxed_job.clone()).await;
-        assert_ne!(res["status"], "awaiting_approval");
+        assert_eq!(res["status"], "awaiting_approval");
+        let pending_id = controller.snapshot().pending_approvals[0].id.clone();
+        controller
+            .resolve_exec_approval(&pending_id, ApprovalDecision::AllowOnce)
+            .unwrap();
         let recent = controller.snapshot().recent_execs;
         let mode_recent = recent
             .iter()
             .find(|r| r.job_id == res["job_id"].as_str().unwrap())
             .expect("mode job in recent execs");
-        assert_eq!(mode_recent.approval_source, "full-access-mode");
+        assert_eq!(mode_recent.approval_source, "approved_once");
         assert!(!mode_recent.sandboxed);
-        assert!(
-            mode_recent
-                .actor
-                .as_deref()
-                .is_some_and(|a| a.starts_with("full_access_mode:"))
-        );
 
-        // 4) Even a client-sandboxed request runs unsandboxed in this mode.
+        // 4) Mode axis beats the client's own flag: even a
+        // client-sandboxed request runs unsandboxed in FullAccess
+        // (still through the approval axis: approve it first).
         let res = post_exec(
             tok.secret.clone(),
             json!({
@@ -5346,7 +5353,11 @@ mod tests {
             }),
         )
         .await;
-        assert_ne!(res["status"], "awaiting_approval");
+        assert_eq!(res["status"], "awaiting_approval");
+        let pending_id = controller.snapshot().pending_approvals[0].id.clone();
+        controller
+            .resolve_exec_approval(&pending_id, ApprovalDecision::AllowOnce)
+            .unwrap();
         let recent = controller.snapshot().recent_execs;
         let flip_recent = recent
             .iter()
@@ -5354,7 +5365,8 @@ mod tests {
             .expect("flip job in recent execs");
         assert!(!flip_recent.sandboxed);
 
-        // 5) Turbo outranks the mode in attribution (D-T03).
+        // 5) Combo FullAccess x Turbo: Turbo approves (source "turbo"),
+        // the mode unsandboxes. The two axes stay attributable apart.
         controller.grant_turbo(&tok.token.id).unwrap();
         let res = post_exec(tok.secret.clone(), unsandboxed_job.clone()).await;
         assert_ne!(res["status"], "awaiting_approval");
@@ -5364,6 +5376,7 @@ mod tests {
             .find(|r| r.job_id == res["job_id"].as_str().unwrap())
             .expect("turbo job in recent execs");
         assert_eq!(turbo_recent.approval_source, "turbo");
+        assert!(!turbo_recent.sandboxed);
         assert!(controller.revoke_turbo(&tok.token.id, false));
 
         // 6) Mode back to Sandboxed: prompts return (downgrade is live).

@@ -99,11 +99,6 @@ pub enum ApprovalActor {
     Turbo {
         grant_id: String,
     },
-    /// CONV-P08 (D-T02/D-T04): the token's owner-set FullAccess exec
-    /// mode approved this job. Token-scoped (a mode has no grant id).
-    FullAccessMode {
-        token_id: String,
-    },
 }
 
 impl ApprovalActor {
@@ -123,7 +118,6 @@ impl ApprovalActor {
                 format!("timed_grant:{}:{grant_id}", tier.as_str())
             }
             Self::Turbo { grant_id } => format!("turbo:{grant_id}"),
-            Self::FullAccessMode { token_id } => format!("full_access_mode:{token_id}"),
         }
     }
 
@@ -133,7 +127,6 @@ impl ApprovalActor {
             Self::RemoteWeb { .. } => "remote_web",
             Self::TimedGrant { .. } => "timed_grant",
             Self::Turbo { .. } => "turbo",
-            Self::FullAccessMode { .. } => "full_access_mode",
         }
     }
 }
@@ -1557,6 +1550,15 @@ impl ExecRuntime {
         let (workspace_dir, sensitive_workspace) =
             authorized_workspace_for(&self.access, principal, &validated.root, &validated.cwd_rel)?;
         let verdict = evaluate(&validated, sensitive_workspace);
+        // Bos's final model (2026-12-04, replaces D-T03): the token's
+        // exec MODE is the sandbox axis and nothing else is. Sandboxed
+        // tokens always run sandboxed; FullAccess tokens always run
+        // unsandboxed. Turbo never touches this flag - it governs the
+        // approval axis only (see the decision block below). The
+        // override lands before every consumer, so the tier checks,
+        // the job record, the approval view, and the spawn all read
+        // one consistent, mode-derived value.
+        validated.unsandboxed = principal.exec_mode.is_full_access();
         let workspace_key = normalize_workspace_key(&workspace_dir);
         let session_key = (principal.token_id.clone(), workspace_key.clone());
         let token_label = principal.display_label();
@@ -1572,7 +1574,7 @@ impl ExecRuntime {
             Auto(&'static str, Option<String>),
         }
 
-        let (auto_decision, force_unsandboxed) = {
+        let auto_decision = {
             let mut state = self.state.lock().unwrap();
             let outcome = state.prune_locked(now);
             if outcome.drained || outcome.changed || !outcome.expired_approvals.is_empty() {
@@ -1583,14 +1585,9 @@ impl ExecRuntime {
             if state.running_count() >= MAX_CONCURRENT_RUNNING {
                 return Err(ExecSubmitError::Busy);
             }
-            // CONV-P08 (D-T03): Turbo active, or the token's FullAccess
-            // mode, makes the job effectively unsandboxed regardless of
-            // the mode setting and of what the client requested. The
-            // flip is applied to `validated` after this block, so the
-            // job record, approval view, recent list, and the spawn all
-            // read one consistent value.
-            let force_unsandboxed = state.turbo_grants.contains_key(&principal.token_id)
-                || principal.exec_mode.is_full_access();
+            // Approval axis: Turbo (and only Turbo, besides the
+            // historical session/timed grants) auto-approves. The
+            // token's exec mode plays no part here anymore.
             let decision = match verdict.tier {
                 RiskTier::Auto => AutoDecision::Auto("auto", None),
                 RiskTier::Session => {
@@ -1607,12 +1604,6 @@ impl ExecRuntime {
                         }
                         .audit_label();
                         AutoDecision::Auto("turbo", Some(actor))
-                    } else if principal.exec_mode.is_full_access() {
-                        let actor = ApprovalActor::FullAccessMode {
-                            token_id: principal.token_id.clone(),
-                        }
-                        .audit_label();
-                        AutoDecision::Auto("full-access-mode", Some(actor))
                     } else if let Some(grant) = state
                         .timed_grants
                         .get(&principal.token_id)
@@ -1651,12 +1642,6 @@ impl ExecRuntime {
                         }
                         .audit_label();
                         AutoDecision::Auto("turbo", Some(actor))
-                    } else if principal.exec_mode.is_full_access() {
-                        let actor = ApprovalActor::FullAccessMode {
-                            token_id: principal.token_id.clone(),
-                        }
-                        .audit_label();
-                        AutoDecision::Auto("full-access-mode", Some(actor))
                     } else if let Some(grant) = state
                         .timed_grants
                         .get(&principal.token_id)
@@ -1673,11 +1658,8 @@ impl ExecRuntime {
                     }
                 }
             };
-            (decision, force_unsandboxed)
+            decision
         };
-        if force_unsandboxed {
-            validated.unsandboxed = true;
-        }
 
         if matches!(&auto_decision, AutoDecision::Auto("turbo", _)) {
             // The Turbo counter moved; make it durable in the same turn.
