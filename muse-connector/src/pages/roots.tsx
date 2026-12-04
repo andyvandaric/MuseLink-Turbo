@@ -423,7 +423,7 @@ export default function Roots({
                       </Badge>
                     </div>
                     <p className="text-caption text-muted-foreground">
-                      {t("完全访问保存在令牌上：该令牌的命令不经沙箱直接运行且无需审批，重启后仍然有效，直至您手动改回沙箱模式。它与 Turbo 相互独立：Turbo 是可随时开启/关闭的临时授权，完全访问是令牌的常驻模式。")}
+                      {t("完全访问保存在令牌上：该令牌的命令不经沙箱直接运行，重启后仍然有效，直至您手动改回沙箱模式。是否弹出审批由 Turbo 决定，与模式无关：Turbo 是可随时开启/关闭的临时授权，完全访问是令牌的常驻模式。")}
                     </p>
                     <div className="flex flex-col gap-1.5">
                       {snapshot.agent_tokens.filter((tok) => tok.scopes.exec).map((tok) => (
@@ -436,6 +436,9 @@ export default function Roots({
                           ) : (
                             <Badge variant="secondary">{t("沙箱模式")}</Badge>
                           )}
+                          {turboGrants.some((g) => g.token_id === tok.id) ? (
+                            <Badge variant="outline" className="border-status-error text-status-error">{t("Turbo 开启中")}</Badge>
+                          ) : null}
                         </div>
                       ))}
                       <p className="text-caption text-muted-foreground">

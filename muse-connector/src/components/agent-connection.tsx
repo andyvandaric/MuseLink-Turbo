@@ -490,7 +490,7 @@ export default function AgentConnection({
     if (next === "full_access") {
       confirm({
         title: t("将「{0}」切换为完全访问？", formatTokenLabel(token)),
-        description: t("该令牌的命令将不经沙箱直接运行，且不再弹出审批；模式会保存到本机，重启后仍然有效。请仅给完全可信的 Muse 使用。"),
+        description: t("该令牌的命令将不经沙箱直接运行。是否弹出审批由 Turbo 决定：未开启 Turbo 时仍会先弹出审批。模式会保存到本机，重启后仍然有效。请仅给完全可信的 Muse 使用。"),
         action: t("切换为完全访问"),
         execute: () => applyTokenMode(token, next),
       });
@@ -730,6 +730,9 @@ export default function AgentConnection({
                             ) : (
                               <Badge variant="secondary">{t("沙箱模式")}</Badge>
                             )}
+                            {snapshot.turbo_grants.some((g) => g.token_id === token.id) ? (
+                              <Badge variant="outline" className="border-status-error text-status-error">{t("Turbo 开启中")}</Badge>
+                            ) : null}
                             <code className="font-mono text-caption text-muted-foreground">{token.token_hint}</code>
                             {!token.enabled ? (
                               <Badge variant="outline">{t("已停用")}</Badge>
@@ -808,7 +811,7 @@ export default function AgentConnection({
                             </SelectTrigger>
                             <SelectContent><SelectGroup>
                               <SelectItem value="sandboxed">{t("沙箱（写受限）")}</SelectItem>
-                              <SelectItem value="full_access">{t("完全访问（无沙箱、无需审批）")}</SelectItem>
+                              <SelectItem value="full_access">{t("完全访问（无沙箱）")}</SelectItem>
                             </SelectGroup></SelectContent>
                           </Select>
                         ) : null}
@@ -916,12 +919,12 @@ export default function AgentConnection({
                   <SelectTrigger id="token-exec-mode" className="w-full"><SelectValue /></SelectTrigger>
                   <SelectContent><SelectGroup>
                     <SelectItem value="sandboxed">{t("沙箱（写受限）")}</SelectItem>
-                    <SelectItem value="full_access">{t("完全访问（无沙箱、无需审批）")}</SelectItem>
+                    <SelectItem value="full_access">{t("完全访问（无沙箱）")}</SelectItem>
                   </SelectGroup></SelectContent>
                 </Select>
                 {editor.execMode === "full_access" ? (
                   <FieldDescription className="text-status-warning">
-                    {t("该令牌的命令将不经沙箱直接运行，且不再弹出审批；请仅给完全可信的 Muse 使用。")}
+                    {t("该令牌的命令将不经沙箱直接运行。是否弹出审批由 Turbo 决定：未开启 Turbo 时仍会先弹出审批。请仅给完全可信的 Muse 使用。")}
                   </FieldDescription>
                 ) : null}
               </Field>
