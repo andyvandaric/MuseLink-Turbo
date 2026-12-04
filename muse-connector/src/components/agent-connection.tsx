@@ -907,24 +907,24 @@ export default function AgentConnection({
                 </FieldDescription>
               </Field>
 
-              {execSupported ? (
-                <Field className="gap-2">
-                  <FieldLabel htmlFor="token-exec-mode">{t("命令执行模式")}</FieldLabel>
-                  <Select
-                    value={editor.execMode}
-                    onValueChange={(value) => setEditor(prev => prev ? { ...prev, execMode: value as "sandboxed" | "full_access" } : null)}
-                  >
-                    <SelectTrigger id="token-exec-mode" className="w-full"><SelectValue /></SelectTrigger>
-                    <SelectContent><SelectGroup>
-                      <SelectItem value="sandboxed">{t("沙箱（写受限）")}</SelectItem>
-                      <SelectItem value="full_access">{t("完全访问（无沙箱、无需审批）")}</SelectItem>
-                    </SelectGroup></SelectContent>
-                  </Select>
-                  {editor.execMode === "full_access" ? (
-                    <FieldDescription className="text-status-warning">
-                      {t("该令牌的命令将不经沙箱直接运行，且不再弹出审批；请仅给完全可信的 Muse 使用。")}
-                    </FieldDescription>
-                  ) : null}
+              <Field className="gap-2">
+                <FieldLabel htmlFor="token-exec-mode">{t("命令执行模式")}</FieldLabel>
+                <Select
+                  value={editor.execMode}
+                  onValueChange={(value) => setEditor(prev => prev ? { ...prev, execMode: value as "sandboxed" | "full_access" } : null)}
+                >
+                  <SelectTrigger id="token-exec-mode" className="w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent><SelectGroup>
+                    <SelectItem value="sandboxed">{t("沙箱（写受限）")}</SelectItem>
+                    <SelectItem value="full_access">{t("完全访问（无沙箱、无需审批）")}</SelectItem>
+                  </SelectGroup></SelectContent>
+                </Select>
+                {editor.execMode === "full_access" ? (
+                  <FieldDescription className="text-status-warning">
+                    {t("该令牌的命令将不经沙箱直接运行，且不再弹出审批；请仅给完全可信的 Muse 使用。")}
+                  </FieldDescription>
+                ) : null}
+              </Field>
 
               <div className="flex flex-col gap-2">
                 <span className="text-sm font-medium text-foreground">{t("允许的操作（受控全局权限）")}</span>
@@ -969,9 +969,6 @@ export default function AgentConnection({
                   })}
                 </div>
               </div>
-
-                </Field>
-              ) : null}
 
               <Field className="gap-2">
                 <FieldLabel htmlFor="token-root-scope">{t("目录范围")}</FieldLabel>
