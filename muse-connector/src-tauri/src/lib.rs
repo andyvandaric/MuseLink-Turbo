@@ -29,7 +29,7 @@ fn get_snapshot(
         state.invalidate_tool_status();
     }
     let mut result = serde_json::to_value(state.snapshot()).unwrap();
-    result["autostart"] = if state.profile.is_development() {
+    result["autostart"] = if state.profile.is_development() || state.profile.is_preprod() {
         Value::Null
     } else {
         app.autolaunch()
@@ -402,7 +402,7 @@ fn set_autostart(
     app: tauri::AppHandle,
     state: tauri::State<'_, Services>,
 ) -> Result<bool, String> {
-    state.profile.require_production()?;
+    state.profile.require_production_only()?;
     if enable {
         app.autolaunch().enable()
     } else {
@@ -593,7 +593,7 @@ async fn prior_funnel() -> Option<Value> {
 }
 #[tauri::command]
 async fn takeover_legacy(state: tauri::State<'_, Services>) -> Result<(), String> {
-    state.profile.require_production()?;
+    state.profile.require_production_only()?;
     state.toggle(false).await?;
     let previous_legacy = state.desktop_state().legacy_api_enabled;
     if !previous_legacy {
@@ -646,7 +646,7 @@ async fn takeover_legacy(state: tauri::State<'_, Services>) -> Result<(), String
 }
 #[tauri::command]
 async fn restore_legacy(state: tauri::State<'_, Services>) -> Result<(), String> {
-    state.profile.require_production()?;
+    state.profile.require_production_only()?;
     state.toggle(false).await?;
     let profile = state.profile.clone();
     let record = tauri::async_runtime::spawn_blocking(move || legacy::restore(&profile))
@@ -959,6 +959,9 @@ pub fn run() {
         }
     };
     let mut context = tauri::generate_context!();
+    if profile.is_preprod() {
+        context.config_mut().identifier.push_str(".preprod");
+    }
     if profile.is_development() {
         let suffix = if profile.onboarding_qa {
             ".onboarding-qa"

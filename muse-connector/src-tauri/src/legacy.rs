@@ -211,7 +211,7 @@ fn restore_tasks(ops: &impl TaskOps, tasks: &[TaskRecord]) -> Result<(), String>
     Ok(())
 }
 pub fn takeover(profile: &RuntimeProfile, prior_funnel: Option<Value>) -> Result<(), String> {
-    profile.require_production()?;
+    profile.require_production_only()?;
     if let Ok(existing) = read_record(profile)
         && existing.phase != "restored"
         && existing.phase != "rolled_back"
@@ -257,7 +257,7 @@ pub fn mark_active(profile: &RuntimeProfile) -> Result<(), String> {
     save_record(profile, &record)
 }
 pub fn restore(profile: &RuntimeProfile) -> Result<MigrationRecord, String> {
-    profile.require_production()?;
+    profile.require_production_only()?;
     let mut record = read_record(profile)?;
     record.phase = "restoring".into();
     save_record(profile, &record)?;

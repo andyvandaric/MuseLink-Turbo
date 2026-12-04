@@ -173,7 +173,7 @@ export interface RemoteApprovalSnapshot {
   pending_pairing: PendingPairingView | null;
 }
 export interface Snapshot {
-  run_id: string; profile: "development" | "production"; initialized: boolean; fresh_setup: boolean; setup_error: string | null;
+  run_id: string; profile: "development" | "production" | "preprod"; initialized: boolean; fresh_setup: boolean; setup_error: string | null;
   file_token_version: string | null;
   file_access: FileAccessPolicy | null;
   ntfs_search_service: boolean | null;

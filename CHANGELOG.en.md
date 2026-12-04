@@ -7,6 +7,8 @@ This changelog tracks feature updates, security hardening, and bug fixes for Mus
 ## [Unreleased]
 
 ### Added
+- **Pre-production profile (`--profile preprod`)**: A new isolated rehearsal environment that behaves exactly like production, with its own data home, app identifier, and local port (18796), able to run alongside the production and development instances so connection, file-access, and approval flows can be verified end to end without touching the production installation.
+  - Pre-production uses real drive enumeration, a real tunnel, and real public-address resolution with none of the development fixtures; its Tailscale public port may not be 443 (use 8443 or another port) so it never fights the production mapping on the same node; actions that belong to the production installation itself (autostart, legacy takeover/restore, in-app update install) stay disabled in pre-production.
 - **Turbo mode (untimed auto-approve)**: File Access can now enable Turbo for a single Muse token with exactly the same coverage as Tier 3 full auto-approve, but with no expiry until turned off manually; enabling requires a local desktop confirmation (typing TURBO), and the remote approval console can only view status and turn it off — never enable it.
   - Turbo shares the same approval decision point as timed grants and supersedes any timed grant for that token; it is memory-only and clears automatically on app restart, connection pause, exec disable, or token disable. The app banner, File Access page, and tray tooltip persistently show elapsed time and the number of approved commands, every Turbo-approved command is audit-tagged `turbo:<grant_id>`, and Turbo can be turned off in one click with optional abort of running commands.
 

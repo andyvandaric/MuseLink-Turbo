@@ -2316,6 +2316,30 @@ mod tests {
     }
 
     #[test]
+    fn preprod_has_no_development_fixture_roots() {
+        // Sanity: a development profile exposes exactly the fixture disk.
+        let dev = Fixture::new();
+        assert_eq!(dev.open().local_disk_aliases(), vec!["test-disk"]);
+        // Preprod shares the production code path: real local roots, no fixture.
+        let home =
+            std::env::temp_dir().join(format!("muse-agent-access-preprod-{}", token::generate()));
+        let profile = RuntimeProfile {
+            kind: ProfileKind::Preprod,
+            home: home.clone(),
+            onboarding_qa: false,
+        };
+        let (runtime, _error) = AccessRuntime::open(&profile);
+        assert!(
+            !runtime
+                .local_disk_aliases()
+                .iter()
+                .any(|alias| alias == "test-disk"),
+            "preprod must not expose the development fixture disk"
+        );
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
     fn directory_grants_follow_volume_case_semantics() {
         let fixture = Fixture::new();
         let upper = fixture.0.home.join("Project");

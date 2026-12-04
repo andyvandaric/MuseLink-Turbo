@@ -139,7 +139,7 @@ fn debug_install_qa_enabled() -> bool {
 }
 
 pub fn install_kind(profile: &RuntimeProfile) -> InstallKind {
-    if profile.is_development() {
+    if profile.is_development() || profile.is_preprod() {
         if cfg!(target_os = "windows") && debug_install_qa_enabled() {
             return InstallKind::Nsis;
         }
@@ -629,7 +629,7 @@ pub async fn install_update(
     runtime: State<'_, UpdaterRuntime>,
 ) -> Result<(), String> {
     if !debug_install_qa_enabled() {
-        state.profile.require_production()?;
+        state.profile.require_production_only()?;
     }
     let kind = install_kind(&state.profile);
     if !kind.can_install_in_app() {

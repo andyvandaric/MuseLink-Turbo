@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 pub enum ProfileKind {
     Development,
     Production,
+    Preprod,
 }
 
 #[derive(Debug, Clone)]
@@ -360,12 +361,21 @@ impl RuntimeProfile {
             return Err("调试版本不能操作生产 profile".into());
         }
         let onboarding_qa = requested == Some("onboarding-qa");
-        let development = cfg!(debug_assertions)
-            || onboarding_qa
-            || matches!(requested, Some("dev" | "development"));
-        if requested
-            .is_some_and(|p| !["dev", "development", "onboarding-qa", "production"].contains(&p))
-        {
+        let preprod = requested == Some("preprod");
+        let development = !preprod
+            && (cfg!(debug_assertions)
+                || onboarding_qa
+                || matches!(requested, Some("dev" | "development")));
+        if requested.is_some_and(|p| {
+            ![
+                "dev",
+                "development",
+                "onboarding-qa",
+                "production",
+                "preprod",
+            ]
+            .contains(&p)
+        }) {
             return Err("未知运行 profile".into());
         }
         let home = if development {
@@ -381,19 +391,30 @@ impl RuntimeProfile {
                             "development"
                         })
                 })
+        } else if preprod {
+            std::env::var_os("MUSE_CONNECTOR_PREPROD_HOME")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| {
+                    dirs::data_local_dir()
+                        .unwrap_or_else(std::env::temp_dir)
+                        .join("MuseConnector")
+                        .join("preprod")
+                })
         } else {
             crate::core::config::bridge_home()
         };
         let profile = Self {
             kind: if development {
                 ProfileKind::Development
+            } else if preprod {
+                ProfileKind::Preprod
             } else {
                 ProfileKind::Production
             },
             home,
             onboarding_qa,
         };
-        if profile.is_development()
+        if !profile.is_production()
             && same_location(&profile.home, &crate::core::config::bridge_home())
         {
             return Err("开发数据目录不能指向生产目录".into());
@@ -402,6 +423,12 @@ impl RuntimeProfile {
     }
     pub fn is_development(&self) -> bool {
         self.kind == ProfileKind::Development
+    }
+    pub fn is_production(&self) -> bool {
+        self.kind == ProfileKind::Production
+    }
+    pub fn is_preprod(&self) -> bool {
+        self.kind == ProfileKind::Preprod
     }
     pub fn window_title(&self, language: Language) -> String {
         let suffix = if self.onboarding_qa {
@@ -418,6 +445,13 @@ impl RuntimeProfile {
                 " · 開発モード",
                 " · 개발 모드",
             )
+        } else if self.is_preprod() {
+            language.text(
+                " · 预生产",
+                " · Pre-production",
+                " · プレプロダクション",
+                " · 사전 운영",
+            )
         } else {
             ""
         };
@@ -428,6 +462,17 @@ impl RuntimeProfile {
             Err("开发模式使用模拟适配器，禁止修改生产任务、隧道与自启项".into())
         } else {
             Ok(())
+        }
+    }
+    /// Stricter gate for actions that belong to the production installation
+    /// itself (autostart, legacy takeover/restore, in-app update install):
+    /// only the real production profile may run them. Pre-production is an
+    /// isolated rehearsal of production behavior, never its owner.
+    pub fn require_production_only(&self) -> Result<(), String> {
+        if self.is_production() {
+            Ok(())
+        } else {
+            Err("该操作仅适用于生产 profile".into())
         }
     }
     pub fn validate_config_scope(&self, config: &BridgeConfig) -> Result<(), String> {
@@ -453,7 +498,13 @@ impl RuntimeProfile {
         self.home.join("desktop-state.json")
     }
     pub fn default_port(&self) -> u16 {
-        if self.is_development() { 18795 } else { 18790 }
+        if self.is_development() {
+            18795
+        } else if self.is_preprod() {
+            18796
+        } else {
+            18790
+        }
     }
     pub fn load_desktop(&self) -> Result<DesktopState, String> {
         self.load_desktop_with_meta().map(|(state, _)| state)
@@ -572,6 +623,45 @@ fn same_location(a: &Path, b: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preprod_profile_identity_gates_and_port() {
+        let home = std::env::temp_dir().join(format!("muse-preprod-{}", token::generate()));
+        std::fs::create_dir(&home).unwrap();
+        let profile = RuntimeProfile {
+            kind: ProfileKind::Preprod,
+            home: home.clone(),
+            onboarding_qa: false,
+        };
+        assert!(profile.is_preprod());
+        assert!(!profile.is_development());
+        assert!(!profile.is_production());
+        assert_eq!(profile.default_port(), 18796);
+        assert_eq!(
+            profile.window_title(Language::English),
+            "MuseLink \u{00b7} Pre-production"
+        );
+        // Tunnel/public-verification commands stay available (require_production),
+        // while production-installation actions are blocked (require_production_only).
+        assert!(profile.require_production().is_ok());
+        assert!(profile.require_production_only().is_err());
+        // No development seed and no fixture scope lock for preprod.
+        profile.initialize_development().unwrap();
+        assert!(!profile.config_path().exists());
+        let mut roots = std::collections::BTreeMap::new();
+        roots.insert("outside".to_string(), std::env::temp_dir());
+        let config = BridgeConfig {
+            port: 18796,
+            read_only: true,
+            roots,
+        };
+        assert!(profile.validate_config_scope(&config).is_ok());
+        assert_eq!(
+            serde_json::to_string(&ProfileKind::Preprod).unwrap(),
+            "\"preprod\""
+        );
+        let _ = std::fs::remove_dir_all(&home);
+    }
 
     #[test]
     fn desktop_language_defaults_for_existing_state_and_survives_reload() {

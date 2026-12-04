@@ -451,6 +451,17 @@ impl TunnelManager {
             self.usage = TunnelUse::ManagedChild;
             return self.observe().await;
         }
+        if self.profile.is_preprod()
+            && settings.kind.is_tailscale()
+            && settings.effective_https_port() == 443
+        {
+            // Tailscale serve/funnel mappings live on the node, not per app:
+            // pre-production must not fight production for the 443 mapping.
+            return Err(
+                "预生产 profile 的 Tailscale 公网端口须使用 8443 等非 443 端口，避免与生产入口冲突"
+                    .into(),
+            );
+        }
         self.configuration_conflict = false;
         validate_provider(settings).inspect_err(|_| self.configuration_conflict = true)?;
         let mut created_here = false;
