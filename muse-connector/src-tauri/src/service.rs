@@ -18,7 +18,7 @@ use crate::core::{
 };
 use crate::profile::{
     DesktopState, DeviceNameUpdate, Language, ProviderKind, ProviderSettings, RuntimeProfile, msg,
-    msgf, valid_device_name,
+    msg_for, msgf, valid_device_name,
 };
 use crate::tunnel::{
     Health, TunnelManager, TunnelObservation, TunnelStatus, observe_tailscale_target,
@@ -797,12 +797,21 @@ impl ServiceController {
         mut policy: AccessPolicy,
         edit: Option<FileAccessEdit>,
     ) -> Result<(), String> {
+        // Snapshot THIS controller's language at the door: the messages
+        // below are produced after awaits, and the process language cell
+        // can be re-seeded meanwhile by another controller's construction
+        // (in tests, parallel controllers). The controller's own desktop
+        // state is the authority for its operations and cannot be changed
+        // by anyone else, so msg_for(lang, ...) is race-free by
+        // construction.
+        let lang = self.desktop.read().unwrap().language;
         let _update = self.access_update.lock().await;
         let saved = self.access.policy();
         if let Some(edit) = edit
             && edit.expected_mode != saved.as_ref().map(|saved| saved.mode)
         {
-            return Err(msg(
+            return Err(msg_for(
+                lang,
                 "文件权限已变更，请检查后重新保存。",
                 "The file permissions changed; review them and save again.",
                 "The file permissions changed; review them and save again.",
@@ -815,7 +824,8 @@ impl ServiceController {
         {
             let scopes = [policy.search, policy.read, policy.write];
             if scopes.contains(&GrantScope::AllLocal) {
-                return Err(msg(
+                return Err(msg_for(
+                    lang,
                     "切换到磁盘模式前，请确认对所选范围启用全部操作。",
                     "Before switching to disk mode, confirm all operations are enabled for the selected scope.",
                     "Before switching to disk mode, confirm all operations are enabled for the selected scope.",
