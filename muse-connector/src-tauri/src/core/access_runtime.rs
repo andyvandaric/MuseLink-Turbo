@@ -1857,6 +1857,7 @@ impl AccessRuntime {
         &self,
         saved: &AccessPolicy,
         mut policy: AccessPolicy,
+        lang: crate::profile::Language,
     ) -> Result<AccessPolicy, String> {
         use super::access::{FolderGrant, canonicalize_direct};
 
@@ -1875,7 +1876,8 @@ impl AccessRuntime {
             .iter()
             .map(|(alias, path)| {
                 let path = canonicalize_direct(path).ok_or_else(|| {
-                    crate::profile::msg(
+                    crate::profile::msg_for(
+                        lang,
                         "无法访问目录",
                         "Could not access the directory",
                         "Could not access the directory",
@@ -1904,7 +1906,8 @@ impl AccessRuntime {
             .collect::<Result<BTreeMap<_, _>, String>>()?;
         policy.folder_grants = Some(grants);
         if !has_agent_grant(&policy) {
-            return Err(crate::profile::msg(
+            return Err(crate::profile::msg_for(
+                lang,
                 "所选文件夹没有可保留的权限。请选择已授权的文件夹，或确认启用全部操作。",
                 "The selected folders have no permissions worth keeping. Choose authorized folders, or confirm enabling all operations.",
                 "The selected folders have no permissions worth keeping. Choose authorized folders, or confirm enabling all operations.",

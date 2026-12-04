@@ -836,11 +836,12 @@ impl ServiceController {
                 let access = self.access.clone();
                 let saved = saved.clone();
                 policy = tokio::task::spawn_blocking(move || {
-                    access.preserve_folder_access(&saved, policy)
+                    access.preserve_folder_access(&saved, policy, lang)
                 })
                 .await
                 .map_err(|_| {
-                    msg(
+                    msg_for(
+                        lang,
                         "保存文件授权未完成",
                         "Saving the file authorization did not complete",
                         "Saving the file authorization did not complete",
@@ -876,7 +877,8 @@ impl ServiceController {
         })
         .await
         .map_err(|_| {
-            msg(
+            msg_for(
+                lang,
                 "保存文件授权未完成",
                 "Saving the file authorization did not complete",
                 "Saving the file authorization did not complete",
@@ -889,13 +891,15 @@ impl ServiceController {
             || (!legacy_enabled && self.legacy_config_loaded.load(Ordering::Relaxed))
         {
             let mut setup_error = self.setup_error.write().unwrap();
-            let protect_msg = msg(
+            let protect_msg = msg_for(
+                lang,
                 "无法保护凭证目录权限",
                 "Could not protect the credential directory permissions",
                 "Could not protect the credential directory permissions",
                 "Could not protect the credential directory permissions",
             );
-            let agent_read_msg = msg(
+            let agent_read_msg = msg_for(
+                lang,
                 "无法安全读取 Agent 令牌，请检查凭证文件和目录权限",
                 "Could not read the Agent token safely; check the credential file and directory permissions",
                 "Could not read the Agent token safely; check the credential file and directory permissions",
