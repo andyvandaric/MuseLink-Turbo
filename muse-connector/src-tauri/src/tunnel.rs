@@ -765,6 +765,12 @@ fn relocate_https_port(
         if candidate > u16::MAX as u32 {
             break;
         }
+        // 443 is skipped explicitly, not just as a start value: a serve-mode
+        // ladder starting below 443 (any port is legal there) must never
+        // climb onto the production port mid-ladder either.
+        if candidate == 443 {
+            continue;
+        }
         if matching_mapping(cfg, local_port, candidate as u16, funnel).is_ok() {
             return Ok(candidate as u16);
         }
@@ -1140,6 +1146,13 @@ mod tests {
         let own = json!({"Web":{"test:8443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:18796"}}}},
             "TCP":{"8443":{"HTTPS":true}},"AllowFunnel":{"test:8443":true}});
         assert_eq!(relocate_https_port(&own, 18796, 8443, true).unwrap(), 8443);
+    }
+    #[test]
+    fn preprod_relocation_never_lands_on_443() {
+        // Serve mode accepts any configured port: with 442 foreign-occupied
+        // and 443 free, the ladder must skip 443 and land on 444.
+        let cfg = foreign_funnel_cfg(&[442]);
+        assert_eq!(relocate_https_port(&cfg, 18796, 442, false).unwrap(), 444);
     }
     #[test]
     fn preprod_relocation_errors_when_ladder_exhausted() {
