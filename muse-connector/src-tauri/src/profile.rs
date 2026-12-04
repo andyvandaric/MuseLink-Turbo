@@ -140,6 +140,78 @@ impl Language {
     }
 }
 
+
+/// CONV-P04 shared language cell: the one process-wide source of the app
+/// language for backend-composed strings. ServiceController seeds it at
+/// open from the loaded desktop state and updates it in save_language, so
+/// every backend surface (tunnel, service, commands, core runtimes) composes
+/// in the same language the UI uses. Before any controller opens it defaults
+/// to English, matching Language::default.
+static CURRENT_LANGUAGE: std::sync::RwLock<Language> = std::sync::RwLock::new(Language::English);
+
+pub fn current_language() -> Language {
+    *CURRENT_LANGUAGE.read().unwrap()
+}
+
+pub fn set_current_language(language: Language) {
+    *CURRENT_LANGUAGE.write().unwrap() = language;
+}
+
+/// Localized backend message in the current app language. Follows the
+/// Language::text quadruple convention; ja/ko may ride the English text
+/// until the wave-2 pass completes them (CONV-P04).
+pub fn msg(
+    chinese: &'static str,
+    english: &'static str,
+    japanese: &'static str,
+    korean: &'static str,
+) -> String {
+    current_language()
+        .text(chinese, english, japanese, korean)
+        .to_owned()
+}
+
+/// msg() with positional `{}` substitution, applied in argument order.
+pub fn msgf(
+    chinese: &str,
+    english: &str,
+    japanese: &str,
+    korean: &str,
+    args: &[&dyn std::fmt::Display],
+) -> String {
+    msgf_for(current_language(), chinese, english, japanese, korean, args)
+}
+
+pub fn msgf_for(
+    language: Language,
+    chinese: &str,
+    english: &str,
+    japanese: &str,
+    korean: &str,
+    args: &[&dyn std::fmt::Display],
+) -> String {
+    let template = match language {
+        Language::Chinese => chinese,
+        Language::English => english,
+        Language::Japanese => japanese,
+        Language::Korean => korean,
+    };
+    let mut out = String::with_capacity(template.len());
+    let mut rest = template;
+    for arg in args {
+        match rest.find("{}") {
+            Some(i) => {
+                out.push_str(&rest[..i]);
+                out.push_str(&arg.to_string());
+                rest = &rest[i + 2..];
+            }
+            None => break,
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 fn normalize_locale_primary(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -628,6 +700,109 @@ fn same_location(a: &Path, b: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn msgf_substitutes_positionally_per_language() {
+        let args: &[&dyn std::fmt::Display] = &[&8443, &"x"];
+        assert_eq!(
+            msgf_for(Language::English, "端口 {} 与 {}", "port {} and {}", "port {} and {}", "port {} and {}", args),
+            "port 8443 and x"
+        );
+        assert_eq!(
+            msgf_for(Language::Chinese, "端口 {} 与 {}", "port {} and {}", "port {} and {}", "port {} and {}", args),
+            "端口 8443 与 x"
+        );
+    }
+    #[test]
+    fn language_cell_roundtrips() {
+        set_current_language(Language::Japanese);
+        assert_eq!(current_language(), Language::Japanese);
+        set_current_language(Language::English);
+        assert_eq!(current_language(), Language::English);
+    }
+    /// CONV-P04 guard: no hardcoded CJK string may appear in production code
+    /// outside a localization call (msg/msgf/Language::text) — files still
+    /// being converted are listed in UNCONVERTED_FILES and removed one by
+    /// one as their chunk lands; the list must end empty. Lines that are
+    /// genuinely not user-visible carry a trailing `i18n-allow` marker.
+    #[test]
+    fn no_hardcoded_cjk_outside_localization_calls() {
+        const UNCONVERTED_FILES: &[&str] = &[
+            "capabilities.rs", "clipboard.rs", "core/access.rs",
+            "core/access_runtime.rs", "core/agent_tokens.rs", "core/api.rs",
+            "core/audit.rs", "core/config.rs", "core/exec_runtime.rs",
+            "core/index_storage.rs", "core/path_guard.rs",
+            "core/remote_approval.rs", "core/remote_approval_api.rs",
+            "core/search.rs", "core/storage.rs", "core/token.rs",
+            "legacy.rs", "lib.rs", "profile.rs", "service.rs", "tray.rs",
+            "updater.rs",
+        ];
+        fn scan(path: &std::path::Path, rel: &str, out: &mut Vec<String>) {
+            let Ok(text) = std::fs::read_to_string(path) else {
+                return;
+            };
+            let mut depth = 0i32;
+            let mut in_tests = false;
+            for (n, line) in text.lines().enumerate() {
+                if line.contains("mod tests {") {
+                    in_tests = true;
+                }
+                if in_tests {
+                    depth += line.matches('{').count() as i32;
+                    depth -= line.matches('}').count() as i32;
+                    if depth <= 0 && n > 0 {
+                        in_tests = false;
+                    }
+                    continue;
+                }
+                let trimmed = line.trim_start();
+                if trimmed.starts_with("//") {
+                    continue;
+                }
+                let has_cjk = line
+                    .chars()
+                    .any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c));
+                if !has_cjk {
+                    continue;
+                }
+                if line.contains("msg(")
+                    || line.contains("msgf(")
+                    || line.contains(".text(")
+                    || line.contains("i18n-allow")
+                {
+                    continue;
+                }
+                out.push(format!("{rel}:{}", n + 1));
+            }
+        }
+        fn walk(dir: &std::path::Path, base: &std::path::Path, out: &mut Vec<String>) {
+            let Ok(entries) = std::fs::read_dir(dir) else {
+                return;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    walk(&path, base, out);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    let rel = path
+                        .strip_prefix(base)
+                        .unwrap()
+                        .to_string_lossy()
+                        .replace('\\', "/");
+                    if !UNCONVERTED_FILES.contains(&rel.as_str()) {
+                        scan(&path, &rel, out);
+                    }
+                }
+            }
+        }
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut violations = Vec::new();
+        walk(&src, &src, &mut violations);
+        assert!(
+            violations.is_empty(),
+            "hardcoded CJK outside localization calls: {violations:?}"
+        );
+    }
+
     use super::*;
 
     #[test]
