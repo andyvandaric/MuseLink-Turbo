@@ -1,5 +1,8 @@
 //! 隧道适配器。开发 profile 不调用真实工具；只撤销本应用拥有的入口。
-use crate::profile::{ProviderKind, ProviderSettings, RuntimeProfile, msg, msgf};
+use crate::profile::{
+    Language, ProviderKind, ProviderSettings, RuntimeProfile, current_language, msg, msg_for, msgf,
+    msgf_for,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 #[cfg(test)]
@@ -327,6 +330,9 @@ pub struct CloudflareDiagnostic {
 struct CloudflareOutput {
     port: u16,
     diagnostic: Option<CloudflareDiagnostic>,
+    /// Language snapshotted when the output reader started, so lines
+    /// classified later (after pipe awaits) speak one language.
+    language: Language,
 }
 
 impl CloudflareOutput {
@@ -340,14 +346,16 @@ impl CloudflareOutput {
             return;
         }
         let message = if line.contains("Unable to reach the origin service") {
-            msg(
+            msg_for(
+                self.language,
                 "Cloudflare 无法连接本地服务",
                 "Cloudflare cannot reach the local service",
                 "Cloudflare cannot reach the local service",
                 "Cloudflare cannot reach the local service",
             )
         } else if line.contains("no such host") || line.contains("failed to resolve") {
-            msg(
+            msg_for(
+                self.language,
                 "Cloudflare 域名解析失败",
                 "Cloudflare domain resolution failed",
                 "Cloudflare domain resolution failed",
@@ -356,7 +364,8 @@ impl CloudflareOutput {
         } else if line.contains("Failed to serve tunnel connection")
             || line.contains("failed to dial to edge")
         {
-            msg(
+            msg_for(
+                self.language,
                 "Cloudflare 边缘连接失败",
                 "Cloudflare edge connection failed",
                 "Cloudflare edge connection failed",
@@ -378,6 +387,7 @@ async fn read_cloudflare_output(
     output: Arc<Mutex<CloudflareOutput>>,
 ) {
     use tokio::io::AsyncReadExt;
+    output.lock().unwrap().language = current_language();
     let mut buf = [0u8; 1024];
     let mut line = Vec::new();
     while let Ok(n) = pipe.read(&mut buf).await {
@@ -818,7 +828,7 @@ impl TunnelManager {
     /// the fact into the observation note (rendered by the setup guide,
     /// the Connection page, and the tray tooltip): configured port,
     /// effective port, and that the switch was automatic.
-    fn apply_relocation_note(&self, observation: &mut TunnelObservation) {
+    fn apply_relocation_note(&self, observation: &mut TunnelObservation, lang: Language) {
         let Some(from) = self.relocated_from else {
             return;
         };
@@ -829,7 +839,8 @@ impl TunnelManager {
         observation.relocated_from = Some(from);
         observation.effective_https_port = Some(effective);
         let original = std::mem::take(&mut observation.note);
-        observation.note = msgf(
+        observation.note = msgf_for(
+            lang,
             "HTTPS 端口 {} 不可用，已自动切换到端口 {} 继续运行。{}",
             "HTTPS port {} was unavailable, so the app automatically switched to port {} and keeps running there. {}",
             "HTTPS port {} was unavailable, so the app automatically switched to port {} and keeps running there. {}",
@@ -839,6 +850,7 @@ impl TunnelManager {
     }
 
     pub async fn observe(&mut self) -> Result<TunnelObservation, String> {
+        let lang = current_language();
         if self.profile.is_development() {
             return Ok(TunnelObservation::simulated(self.usage != TunnelUse::Idle));
         }
@@ -855,7 +867,7 @@ impl TunnelManager {
                 self.current.effective_https_port(),
                 funnel,
             );
-            self.apply_relocation_note(&mut observation);
+            self.apply_relocation_note(&mut observation, lang);
             return Ok(observation);
         }
         let https_port = self.current.effective_https_port();
@@ -867,7 +879,8 @@ impl TunnelManager {
                     Some(child) => child
                         .try_wait()
                         .map_err(|_| {
-                            msg(
+                            msg_for(
+                                lang,
                                 "无法检查 cloudflared 进程",
                                 "Could not check the cloudflared process",
                                 "Could not check the cloudflared process",
@@ -898,21 +911,24 @@ impl TunnelManager {
                     effective_https_port: None,
                     relocated_from: None,
                     note: if ready {
-                        msg(
+                        msg_for(
+                            lang,
                             "Cloudflare 边缘连接已就绪",
                             "The Cloudflare edge connection is ready",
                             "The Cloudflare edge connection is ready",
                             "The Cloudflare edge connection is ready",
                         )
                     } else if running {
-                        msg(
+                        msg_for(
+                            lang,
                             "cloudflared 正在运行，等待边缘连接就绪",
                             "cloudflared is running; waiting for the edge connection",
                             "cloudflared is running; waiting for the edge connection",
                             "cloudflared is running; waiting for the edge connection",
                         )
                     } else {
-                        msg(
+                        msg_for(
+                            lang,
                             "隧道进程已退出",
                             "The tunnel process has exited",
                             "The tunnel process has exited",
@@ -925,7 +941,7 @@ impl TunnelManager {
         if self.current.kind.is_tailscale()
             && let Ok(observation) = &mut result
         {
-            self.apply_relocation_note(observation);
+            self.apply_relocation_note(observation, lang);
         }
         result
     }
@@ -1547,7 +1563,7 @@ mod tests {
             effective_https_port: None,
             relocated_from: None,
         };
-        manager.apply_relocation_note(&mut observation);
+        manager.apply_relocation_note(&mut observation, Language::English);
         assert_eq!(observation.relocated_from, Some(443));
         assert_eq!(observation.effective_https_port, Some(10000));
         assert!(
@@ -1560,7 +1576,7 @@ mod tests {
         // No relocation recorded -> note untouched.
         manager.relocated_from = None;
         let before = observation.note.clone();
-        manager.apply_relocation_note(&mut observation);
+        manager.apply_relocation_note(&mut observation, Language::English);
         assert_eq!(observation.note, before);
     }
     #[test]
