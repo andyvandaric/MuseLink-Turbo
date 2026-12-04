@@ -181,6 +181,19 @@ pub fn msgf(
     msgf_for(current_language(), chinese, english, japanese, korean, args)
 }
 
+/// msg() for a caller that already holds an explicit language (e.g. a
+/// function that snapshots the language once at entry so a long async
+/// operation speaks one language throughout).
+pub fn msg_for(
+    language: Language,
+    chinese: &'static str,
+    english: &'static str,
+    japanese: &'static str,
+    korean: &'static str,
+) -> String {
+    language.text(chinese, english, japanese, korean).to_owned()
+}
+
 pub fn msgf_for(
     language: Language,
     chinese: &str,

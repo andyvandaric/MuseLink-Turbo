@@ -499,6 +499,10 @@ async fn check_static_manifest_from_endpoint(
     kind: InstallKind,
     logs: &Audit,
 ) -> Result<UpdateCheckResult, String> {
+    // Snapshot the language once: a check spans several network awaits,
+    // and re-reading the global cell per message could mix languages
+    // inside one check (or race a language change mid-flight).
+    let lang = crate::profile::current_language();
     let _ = rustls::crypto::ring::default_provider().install_default();
     let mut client_builder = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
@@ -527,7 +531,8 @@ async fn check_static_manifest_from_endpoint(
         client_builder = client_builder.no_proxy();
     }
     let client = client_builder.build().map_err(|_| {
-        crate::profile::msg(
+        crate::profile::msg_for(
+            lang,
             "更新检查暂时不可用，请稍后重试",
             "The update check is temporarily unavailable; try again later",
             "The update check is temporarily unavailable; try again later",
@@ -537,7 +542,8 @@ async fn check_static_manifest_from_endpoint(
     let mut response = client.get(endpoint).send().await.map_err(|error| {
         logs.runtime_entry(
             "warn",
-            &crate::profile::msgf(
+            &crate::profile::msgf_for(
+                lang,
                 "更新检查失败：{}",
                 "Update check failed: {}",
                 "Update check failed: {}",
@@ -545,7 +551,8 @@ async fn check_static_manifest_from_endpoint(
                 &[&error],
             ),
         );
-        crate::profile::msg(
+        crate::profile::msg_for(
+            lang,
             "更新检查失败，请检查网络连接后重试",
             "The update check failed; check the network connection and try again",
             "The update check failed; check the network connection and try again",
@@ -555,7 +562,8 @@ async fn check_static_manifest_from_endpoint(
     if response.status() == reqwest::StatusCode::NOT_FOUND {
         logs.runtime_entry(
             "info",
-            &crate::profile::msg(
+            &crate::profile::msg_for(
+                lang,
                 "更新源尚无可用更新清单，按已是最新版本处理",
                 "The update source has no manifest yet; treating this as the latest version",
                 "The update source has no manifest yet; treating this as the latest version",
@@ -572,7 +580,8 @@ async fn check_static_manifest_from_endpoint(
             can_install_in_app: false,
             install_kind: kind.as_str().into(),
             releases_url: RELEASES_PAGE_URL.into(),
-            message: Some(crate::profile::msg(
+            message: Some(crate::profile::msg_for(
+                lang,
                 "当前已是最新版本",
                 "You are on the latest version",
                 "You are on the latest version",
@@ -583,7 +592,8 @@ async fn check_static_manifest_from_endpoint(
     if response.status() != reqwest::StatusCode::OK {
         logs.runtime_entry(
             "warn",
-            &crate::profile::msgf(
+            &crate::profile::msgf_for(
+                lang,
                 "更新检查返回异常状态码：{}",
                 "The update check returned an abnormal status code: {}",
                 "The update check returned an abnormal status code: {}",
@@ -591,7 +601,8 @@ async fn check_static_manifest_from_endpoint(
                 &[&response.status()],
             ),
         );
-        return Err(crate::profile::msg(
+        return Err(crate::profile::msg_for(
+            lang,
             "更新检查暂时不可用，请稍后重试",
             "The update check is temporarily unavailable; try again later",
             "The update check is temporarily unavailable; try again later",
@@ -602,7 +613,8 @@ async fn check_static_manifest_from_endpoint(
     while let Some(chunk) = response.chunk().await.map_err(|error| {
         logs.runtime_entry(
             "warn",
-            &crate::profile::msgf(
+            &crate::profile::msgf_for(
+                lang,
                 "更新清单读取中断：{}",
                 "Reading the update manifest was interrupted: {}",
                 "Reading the update manifest was interrupted: {}",
@@ -610,7 +622,8 @@ async fn check_static_manifest_from_endpoint(
                 &[&error],
             ),
         );
-        crate::profile::msg(
+        crate::profile::msg_for(
+            lang,
             "更新检查失败，请检查网络连接后重试",
             "The update check failed; check the network connection and try again",
             "The update check failed; check the network connection and try again",
@@ -620,14 +633,16 @@ async fn check_static_manifest_from_endpoint(
         if bytes.len() + chunk.len() > MAX_MANIFEST_BYTES {
             logs.runtime_entry(
                 "warn",
-                &crate::profile::msg(
+                &crate::profile::msg_for(
+                    lang,
                     "更新清单响应超出允许大小",
                     "The update manifest response exceeds the allowed size",
                     "The update manifest response exceeds the allowed size",
                     "The update manifest response exceeds the allowed size",
                 ),
             );
-            return Err(crate::profile::msg(
+            return Err(crate::profile::msg_for(
+                lang,
                 "更新检查暂时不可用，请稍后重试",
                 "The update check is temporarily unavailable; try again later",
                 "The update check is temporarily unavailable; try again later",
@@ -639,7 +654,8 @@ async fn check_static_manifest_from_endpoint(
     let manifest: StaticReleaseManifest = serde_json::from_slice(&bytes).map_err(|error| {
         logs.runtime_entry(
             "warn",
-            &crate::profile::msgf(
+            &crate::profile::msgf_for(
+                lang,
                 "更新清单解析失败：{}",
                 "Parsing the update manifest failed: {}",
                 "Parsing the update manifest failed: {}",
@@ -647,7 +663,8 @@ async fn check_static_manifest_from_endpoint(
                 &[&error],
             ),
         );
-        crate::profile::msg(
+        crate::profile::msg_for(
+            lang,
             "更新检查暂时不可用，请稍后重试",
             "The update check is temporarily unavailable; try again later",
             "The update check is temporarily unavailable; try again later",
@@ -662,7 +679,8 @@ async fn check_static_manifest_from_endpoint(
     if is_newer_version(&current_version, &remote_version) {
         logs.runtime_entry(
             "info",
-            &crate::profile::msgf(
+            &crate::profile::msgf_for(
+                lang,
                 "发现新版本 v{}",
                 "Found a new version v{}",
                 "Found a new version v{}",
@@ -693,7 +711,8 @@ async fn check_static_manifest_from_endpoint(
             can_install_in_app: false,
             install_kind: kind.as_str().into(),
             releases_url: RELEASES_PAGE_URL.into(),
-            message: Some(crate::profile::msg(
+            message: Some(crate::profile::msg_for(
+                lang,
                 "当前已是最新版本",
                 "You are on the latest version",
                 "You are on the latest version",
@@ -1174,6 +1193,9 @@ mod tests {
         assert_eq!(newer.version.as_deref(), Some("9.9.9"));
         assert!(!newer.can_install_in_app);
 
+        // Re-pin: parallel tests re-seed the global language cell;
+        // the check snapshots it at entry, so pin right before each call.
+        crate::profile::set_current_language(crate::profile::Language::Chinese);
         let missing = check_static_manifest_from_endpoint(
             &format!("http://{addr}/missing.json"),
             "0.3.1".into(),
@@ -1184,6 +1206,9 @@ mod tests {
         .unwrap();
         assert!(!missing.available);
 
+        // Re-pin: parallel tests re-seed the global language cell;
+        // the check snapshots it at entry, so pin right before each call.
+        crate::profile::set_current_language(crate::profile::Language::Chinese);
         let err_503 = check_static_manifest_from_endpoint(
             &format!("http://{addr}/unavailable.json"),
             "0.3.1".into(),
@@ -1194,6 +1219,9 @@ mod tests {
         .unwrap_err();
         assert!(err_503.contains("暂时不可用"));
 
+        // Re-pin: parallel tests re-seed the global language cell;
+        // the check snapshots it at entry, so pin right before each call.
+        crate::profile::set_current_language(crate::profile::Language::Chinese);
         let err_json = check_static_manifest_from_endpoint(
             &format!("http://{addr}/corrupt.json"),
             "0.3.1".into(),
