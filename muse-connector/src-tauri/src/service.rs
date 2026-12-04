@@ -2784,15 +2784,23 @@ mod tests {
     }
     #[tokio::test]
     async fn switching_to_folders_keeps_only_the_saved_file_permissions() {
-        // CONV-P04 follow-up (df8fa0ca run, 2026-12-04): this test
-        // asserts a Chinese error literal; the code now localizes via
-        // the language cell, so pin it like its sibling tests.
-        crate::profile::set_current_language(crate::profile::Language::Chinese);
         use crate::core::access::FolderGrant;
 
         let mut profile = profile();
         profile.onboarding_qa = true;
         let controller = ServiceController::open_inner(profile.clone(), Some(0));
+        // CONV-P04 follow-up, root fix (combined run 2026-12-04): this
+        // test asserts the Chinese form of a localized error. Setting
+        // the process language cell BEFORE open_inner does not survive:
+        // open_inner re-seeds the cell from the loaded desktop state
+        // (service.rs open_inner), whose default language follows the
+        // system locale. Drive the language through the production
+        // path instead - save_language persists it and updates the
+        // cell, and nothing re-seeds afterwards in this test.
+        controller
+            .save_language(crate::profile::Language::Chinese)
+            .await
+            .unwrap();
         let inside = profile.home.join("files/inside");
         let restricted = inside.join("restricted");
         let outside = profile.home.join("outside");
