@@ -5293,13 +5293,22 @@ mod tests {
             "unsandboxed": true,
         });
 
-        // 1) Sandboxed mode (default): an unsandboxed request still prompts.
+        // 1) Combo Sandboxed x no Turbo: an unsandboxed request still
+        // prompts; once approved it runs SANDBOXED anyway (mode axis),
+        // attributed to the approval axis ("approved_once").
         let res = post_exec(tok.secret.clone(), unsandboxed_job.clone()).await;
         assert_eq!(res["status"], "awaiting_approval");
         let pending_id = controller.snapshot().pending_approvals[0].id.clone();
         controller
-            .resolve_exec_approval(&pending_id, ApprovalDecision::Deny)
+            .resolve_exec_approval(&pending_id, ApprovalDecision::AllowOnce)
             .unwrap();
+        let recent = controller.snapshot().recent_execs;
+        let sb_recent = recent
+            .iter()
+            .find(|r| r.job_id == res["job_id"].as_str().unwrap())
+            .expect("sandboxed job in recent execs");
+        assert_eq!(sb_recent.approval_source, "approved_once");
+        assert!(sb_recent.sandboxed);
 
         // 2) Owner flips the mode in the token editor (desktop path only).
         controller
