@@ -1831,12 +1831,16 @@ mod tests {
         crate::profile::set_current_language(crate::profile::Language::Chinese);
         let output: Arc<Mutex<CloudflareOutput>> = Default::default();
         let log = b"Starting metrics server on 10.0.0.1:80/metrics\nStarting metrics server on 127.0.0.1:32123/metrics\nERR lookup private.test: no such host\n";
+        // Re-pin before the call: parallel tests re-seed the global cell.
+        crate::profile::set_current_language(crate::profile::Language::Chinese);
         read_cloudflare_output(&log[..], output.clone()).await;
         assert_eq!(output.lock().unwrap().port, 32123);
         assert_eq!(
             output.lock().unwrap().diagnostic.as_ref().unwrap().message,
             "Cloudflare 域名解析失败"
         );
+        // Re-pin before the call: parallel tests re-seed the global cell.
+        crate::profile::set_current_language(crate::profile::Language::Chinese);
         read_cloudflare_output(
             &b"Unable to reach the origin service: private.test"[..],
             output.clone(),
@@ -1964,11 +1968,15 @@ exec /bin/sleep 15
             .spawn()
             .unwrap();
         manager.child = Some(child);
+        // Re-pin before the call: parallel tests re-seed the global cell.
+        crate::profile::set_current_language(crate::profile::Language::Chinese);
         let alive = manager.observe().await.unwrap();
         assert!(alive.configured && !alive.online);
         let child = manager.child.as_mut().unwrap();
         drop(child.stdin.take());
         child.wait().await.unwrap();
+        // Re-pin before the call: parallel tests re-seed the global cell.
+        crate::profile::set_current_language(crate::profile::Language::Chinese);
         let exited = manager.observe().await.unwrap();
         assert!(!exited.configured && !exited.online);
         assert_eq!(exited.note, "隧道进程已退出");
