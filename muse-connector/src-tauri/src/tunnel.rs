@@ -490,6 +490,15 @@ impl TunnelManager {
                 } else {
                     configured_port
                 };
+                if self.profile.is_preprod() && https_port == 443 {
+                    // Hard invariant, unreachable by construction: the ladder
+                    // skips 443, and validate_provider cannot bound this —
+                    // it accepts any port for TailscaleServe. If a future
+                    // change ever resolves the effective port to 443, fail
+                    // here instead of taking the production mapping.
+                    self.configuration_conflict = true;
+                    return Err("预生产环境 HTTPS 端口解析为 443，已拒绝启动隧道".into());
+                }
                 let existing = matching_mapping(&cfg, port, https_port, funnel)
                     .inspect_err(|_| self.configuration_conflict = true)?;
                 self.current = effective_settings.clone();
