@@ -99,6 +99,11 @@ pub enum ApprovalActor {
     Turbo {
         grant_id: String,
     },
+    /// CONV-P08 (D-T02/D-T04): the token's owner-set FullAccess exec
+    /// mode approved this job. Token-scoped (a mode has no grant id).
+    FullAccessMode {
+        token_id: String,
+    },
 }
 
 impl ApprovalActor {
@@ -118,6 +123,7 @@ impl ApprovalActor {
                 format!("timed_grant:{}:{grant_id}", tier.as_str())
             }
             Self::Turbo { grant_id } => format!("turbo:{grant_id}"),
+            Self::FullAccessMode { token_id } => format!("full_access_mode:{token_id}"),
         }
     }
 
@@ -127,6 +133,7 @@ impl ApprovalActor {
             Self::RemoteWeb { .. } => "remote_web",
             Self::TimedGrant { .. } => "timed_grant",
             Self::Turbo { .. } => "turbo",
+            Self::FullAccessMode { .. } => "full_access_mode",
         }
     }
 }
@@ -343,6 +350,7 @@ struct TimedGrantEntry {
     granted_by: String,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
 struct TurboGrantEntry {
     grant_id: String,
     token_id: String,
@@ -368,6 +376,43 @@ struct PruneOutcome {
     drained: bool,
     changed: bool,
     expired_approvals: Vec<ExpiredApprovalAudit>,
+}
+
+/// CONV-P08 (D-T01): persisted Turbo grants. The file is the grant's
+/// durable truth; the in-memory map is its active cache. Only grant /
+/// revoke / token-revocation rewrite the file - abort_all (connection
+/// pause, exec disable) clears the cache only, and set_enabled(true)
+/// reloads, so a grant survives pauses and app restarts until it is
+/// explicitly revoked.
+#[derive(Serialize, Deserialize)]
+struct TurboGrantStore {
+    version: u32,
+    grants: Vec<TurboGrantEntry>,
+}
+
+const TURBO_STORE_VERSION: u32 = 1;
+const TURBO_STORE_FILE: &str = "exec-turbo-grants.json";
+
+fn load_turbo_grants(path: &Path, access: &AccessRuntime) -> HashMap<String, TurboGrantEntry> {
+    let Ok(bytes) = std::fs::read(path) else {
+        return HashMap::new();
+    };
+    let Ok(store) = serde_json::from_slice::<TurboGrantStore>(&bytes) else {
+        return HashMap::new();
+    };
+    if store.version != TURBO_STORE_VERSION {
+        return HashMap::new();
+    }
+    store
+        .grants
+        .into_iter()
+        .filter(|g| {
+            access
+                .principal_by_id(&g.token_id)
+                .is_some_and(|p| access.principal_can_exec(&p))
+        })
+        .map(|g| (g.token_id.clone(), g))
+        .collect()
 }
 
 #[derive(Default)]
@@ -547,6 +592,7 @@ fn bump_state(tx: &tokio::sync::watch::Sender<u64>) {
 pub(crate) struct ExecRuntime {
     access: Arc<AccessRuntime>,
     temp_root: PathBuf,
+    turbo_store_path: PathBuf,
     enabled: RwLock<bool>,
     approval_ttl_secs: AtomicU64,
     state: Mutex<State>,
@@ -618,16 +664,57 @@ fn authorized_workspace_for(
 impl ExecRuntime {
     pub(crate) fn new(home: &Path, initial_enabled: bool, access: Arc<AccessRuntime>) -> Arc<Self> {
         let (events_tx, _) = tokio::sync::watch::channel(0u64);
+        let turbo_store_path = home.join(TURBO_STORE_FILE);
+        let turbo_grants = load_turbo_grants(&turbo_store_path, &access);
         Arc::new(Self {
             access,
             temp_root: home.join("exec-tmp"),
+            turbo_store_path,
             enabled: RwLock::new(initial_enabled),
             approval_ttl_secs: AtomicU64::new(APPROVAL_TTL_LOCAL_SECS),
-            state: Mutex::new(State::default()),
+            state: Mutex::new(State {
+                turbo_grants,
+                ..State::default()
+            }),
             audit: OnceLock::new(),
             notifier: OnceLock::new(),
             events_tx,
         })
+    }
+
+    /// Best-effort durable write of the current Turbo grants. The
+    /// in-memory map stays the live truth for this process; the file is
+    /// what a restart or a connection resume reads back.
+    fn persist_turbo_grants(&self) {
+        let grants: Vec<TurboGrantEntry> = {
+            let state = self.state.lock().unwrap();
+            state.turbo_grants.values().cloned().collect()
+        };
+        let store = TurboGrantStore {
+            version: TURBO_STORE_VERSION,
+            grants,
+        };
+        let Ok(bytes) = serde_json::to_vec_pretty(&store) else {
+            return;
+        };
+        let tmp = self.turbo_store_path.with_extension("json.tmp");
+        if std::fs::write(&tmp, bytes).is_ok() {
+            let _ = std::fs::rename(&tmp, &self.turbo_store_path);
+        }
+    }
+
+    /// Reload persisted grants into the active map (connection resume /
+    /// exec re-enable). Grants already active win; revoked grants are
+    /// absent from the file and stay absent.
+    fn reload_turbo_grants(&self) {
+        let loaded = load_turbo_grants(&self.turbo_store_path, &self.access);
+        if loaded.is_empty() {
+            return;
+        }
+        let mut state = self.state.lock().unwrap();
+        for (token_id, entry) in loaded {
+            state.turbo_grants.entry(token_id).or_insert(entry);
+        }
     }
 
     pub(crate) fn set_remote_approval_ttl(&self, remote_enabled: bool) {
@@ -735,7 +822,9 @@ impl ExecRuntime {
 
     pub(crate) fn set_enabled(&self, enabled: bool) {
         *self.enabled.write().unwrap() = enabled;
-        if !enabled {
+        if enabled {
+            self.reload_turbo_grants();
+        } else {
             self.abort_all("command execution disabled");
         }
     }
@@ -936,6 +1025,7 @@ impl ExecRuntime {
                 },
             );
         }
+        self.persist_turbo_grants();
         self.audit_exec(
             actor.client_tag(),
             "/internal/turbo",
@@ -977,6 +1067,9 @@ impl ExecRuntime {
         }
         drop(state);
         self.record_expired_audits(outcome.expired_approvals);
+        if removed.is_some() {
+            self.persist_turbo_grants();
+        }
         if let Some(entry) = removed {
             let actor_label = actor.audit_label();
             self.audit_exec(
@@ -1367,8 +1460,8 @@ impl ExecRuntime {
             .retain(|(_, s)| s.token_id != token_id);
         let sessions_changed = state.sessions.len() != sessions_before
             || state.recent_expired_sessions.len() != expired_sessions_before;
-        let grants_changed = state.timed_grants.remove(token_id).is_some()
-            || state.turbo_grants.remove(token_id).is_some();
+        let turbo_removed = state.turbo_grants.remove(token_id).is_some();
+        let grants_changed = state.timed_grants.remove(token_id).is_some() || turbo_removed;
         state.approvals.retain(|_, a| a.token_id != token_id);
         let now = Instant::now();
         let mut aborted_any = false;
@@ -1391,6 +1484,9 @@ impl ExecRuntime {
         }
         let drained = had_approvals && state.approvals.is_empty();
         drop(state);
+        if turbo_removed {
+            self.persist_turbo_grants();
+        }
         if drained {
             self.notify(ApprovalEvent::Drained);
         } else if sessions_changed || grants_changed || aborted_any {
@@ -1446,7 +1542,7 @@ impl ExecRuntime {
         if !self.access.principal_can_exec(principal) {
             return Err(ExecSubmitError::Disabled);
         }
-        let validated = validate_request(request).map_err(ExecSubmitError::Invalid)?;
+        let mut validated = validate_request(request).map_err(ExecSubmitError::Invalid)?;
 
         let (workspace_dir, sensitive_workspace) =
             authorized_workspace_for(&self.access, principal, &validated.root, &validated.cwd_rel)?;
@@ -1466,7 +1562,7 @@ impl ExecRuntime {
             Auto(&'static str, Option<String>),
         }
 
-        let auto_decision = {
+        let (auto_decision, force_unsandboxed) = {
             let mut state = self.state.lock().unwrap();
             let outcome = state.prune_locked(now);
             if outcome.drained || outcome.changed || !outcome.expired_approvals.is_empty() {
@@ -1477,7 +1573,15 @@ impl ExecRuntime {
             if state.running_count() >= MAX_CONCURRENT_RUNNING {
                 return Err(ExecSubmitError::Busy);
             }
-            match verdict.tier {
+            // CONV-P08 (D-T03): Turbo active, or the token's FullAccess
+            // mode, makes the job effectively unsandboxed regardless of
+            // the mode setting and of what the client requested. The
+            // flip is applied to `validated` after this block, so the
+            // job record, approval view, recent list, and the spawn all
+            // read one consistent value.
+            let force_unsandboxed = state.turbo_grants.contains_key(&principal.token_id)
+                || principal.exec_mode.is_full_access();
+            let decision = match verdict.tier {
                 RiskTier::Auto => AutoDecision::Auto("auto", None),
                 RiskTier::Session => {
                     if state
@@ -1493,6 +1597,12 @@ impl ExecRuntime {
                         }
                         .audit_label();
                         AutoDecision::Auto("turbo", Some(actor))
+                    } else if principal.exec_mode.is_full_access() {
+                        let actor = ApprovalActor::FullAccessMode {
+                            token_id: principal.token_id.clone(),
+                        }
+                        .audit_label();
+                        AutoDecision::Auto("full-access-mode", Some(actor))
                     } else if let Some(grant) = state
                         .timed_grants
                         .get(&principal.token_id)
@@ -1531,6 +1641,12 @@ impl ExecRuntime {
                         }
                         .audit_label();
                         AutoDecision::Auto("turbo", Some(actor))
+                    } else if principal.exec_mode.is_full_access() {
+                        let actor = ApprovalActor::FullAccessMode {
+                            token_id: principal.token_id.clone(),
+                        }
+                        .audit_label();
+                        AutoDecision::Auto("full-access-mode", Some(actor))
                     } else if let Some(grant) = state
                         .timed_grants
                         .get(&principal.token_id)
@@ -1546,8 +1662,17 @@ impl ExecRuntime {
                         AutoDecision::NeedsApproval
                     }
                 }
-            }
+            };
+            (decision, force_unsandboxed)
         };
+        if force_unsandboxed {
+            validated.unsandboxed = true;
+        }
+
+        if matches!(&auto_decision, AutoDecision::Auto("turbo", _)) {
+            // The Turbo counter moved; make it durable in the same turn.
+            self.persist_turbo_grants();
+        }
 
         let workspace_display = display_clean_path(&workspace_dir);
         let (approval_source, auto_actor) = match auto_decision {
