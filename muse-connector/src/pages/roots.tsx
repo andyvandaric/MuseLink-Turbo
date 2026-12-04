@@ -120,7 +120,7 @@ export default function Roots({
                   </p>
                   {execEnabled && hasFullAccessToken ? (
                     <p className="text-caption font-medium text-status-warning" role="status">
-                      {t("有令牌处于完全访问模式（无沙箱、无需审批），其命令不受沙箱限制。")}
+                      {t("有令牌处于完全访问模式（无沙箱），其命令不受沙箱限制。")}
                     </p>
                   ) : null}
                   {!snapshot.agent_enabled ? (
