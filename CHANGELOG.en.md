@@ -5,6 +5,7 @@
 This changelog tracks feature updates, security hardening, and bug fixes for MuseLink, kept in sync with repository pushes and releases.
 
 ## [Unreleased]
+- Fix: backend status, error, and log messages now fully follow the app language - no hardcoded Chinese remains in English mode (tunnel, service, commands, updater, legacy, and core runtimes all compose through the shared language cell).
 
 ### Added
 - **Pre-production profile (`--profile preprod`)**: A new isolated rehearsal environment that behaves exactly like production, with its own data home, app identifier, and local port (18796), able to run alongside the production and development instances so connection, file-access, and approval flows can be verified end to end without touching the production installation.

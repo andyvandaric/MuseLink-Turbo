@@ -835,23 +835,7 @@ mod tests {
     /// genuinely not user-visible carry a trailing `i18n-allow` marker.
     #[test]
     fn no_hardcoded_cjk_outside_localization_calls() {
-        const UNCONVERTED_FILES: &[&str] = &[
-            "capabilities.rs",
-            "core/access.rs",
-            "core/access_runtime.rs",
-            "core/agent_tokens.rs",
-            "core/api.rs",
-            "core/audit.rs",
-            "core/config.rs",
-            "core/exec_runtime.rs",
-            "core/index_storage.rs",
-            "core/path_guard.rs",
-            "core/remote_approval.rs",
-            "core/remote_approval_api.rs",
-            "core/search.rs",
-            "core/storage.rs",
-            "core/token.rs",
-        ];
+        const UNCONVERTED_FILES: &[&str] = &[];
         fn scan(path: &std::path::Path, rel: &str, out: &mut Vec<String>) {
             let Ok(text) = std::fs::read_to_string(path) else {
                 return;
@@ -862,7 +846,7 @@ mod tests {
             // parentheses inside the message strings are balanced.
             let bytes = text.as_bytes();
             let mut exempt = vec![false; bytes.len()];
-            for needle in ["msg(", "msgf(", ".text("] {
+            for needle in ["msg(", "msgf(", "msgf_for(", ".text(", "pick2("] {
                 let mut at = 0usize;
                 while let Some(found) = text[at..].find(needle) {
                     let open = at + found + needle.len() - 1;

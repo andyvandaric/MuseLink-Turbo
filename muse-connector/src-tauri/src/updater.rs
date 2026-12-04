@@ -647,7 +647,12 @@ async fn check_static_manifest_from_endpoint(
                 &[&error],
             ),
         );
-        "更新检查暂时不可用，请稍后重试".to_string()
+        crate::profile::msg(
+            "更新检查暂时不可用，请稍后重试",
+            "The update check is temporarily unavailable; try again later",
+            "The update check is temporarily unavailable; try again later",
+            "The update check is temporarily unavailable; try again later",
+        )
     })?;
     let remote_version = manifest
         .version
