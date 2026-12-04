@@ -1035,7 +1035,7 @@ impl ServiceController {
         {
             self.logs.runtime_entry("warning", &observation.note);
             if let Some(diagnostic) = &observation.cloudflare_diagnostic {
-                self.logs.runtime_entry("warning", diagnostic.message);
+                self.logs.runtime_entry("warning", &diagnostic.message);
             }
         }
         let observed = match observed {
