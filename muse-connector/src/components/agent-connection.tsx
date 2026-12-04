@@ -54,6 +54,7 @@ type EditorState = {
   note: string;
   enabled: boolean;
   scopes: AgentTokenScopes;
+  execMode: "sandboxed" | "full_access";
   rootMode: "global" | "selected";
   selectedRoots: string[];
 };
@@ -300,6 +301,7 @@ export default function AgentConnection({
       note: "",
       enabled: true,
       scopes: ensured,
+      execMode: "sandboxed",
       rootMode: "global",
       selectedRoots: [],
     });
@@ -313,6 +315,7 @@ export default function AgentConnection({
       note: token.note,
       enabled: token.enabled,
       scopes: { ...token.scopes },
+      execMode: token.exec_mode ?? "sandboxed",
       rootMode: token.roots ? "selected" : "global",
       selectedRoots: token.roots ? [...token.roots] : [],
     });
@@ -407,7 +410,7 @@ export default function AgentConnection({
       const result = await bridge.run<IssuedAgentToken>(
         t("正在创建 Muse 专用令牌"),
         "create_agent_token",
-        { draft: { note: editor.note.trim(), scopes: effectiveSubmittedScopes, roots } },
+        { draft: { note: editor.note.trim(), scopes: effectiveSubmittedScopes, exec_mode: editor.execMode, roots } },
         t("Muse 专用令牌已创建"),
         false,
       );
@@ -430,6 +433,7 @@ export default function AgentConnection({
           note: editor.note.trim(),
           enabled: editor.enabled,
           scopes: effectiveSubmittedScopes,
+          exec_mode: editor.execMode,
           roots,
         },
       },
@@ -686,6 +690,9 @@ export default function AgentConnection({
                             {token.note ? (
                               <Badge variant="secondary">{token.note}</Badge>
                             ) : null}
+                            {token.exec_mode === "full_access" ? (
+                              <Badge variant="destructive">{t("完全访问 · 无沙箱")}</Badge>
+                            ) : null}
                             <code className="font-mono text-caption text-muted-foreground">{token.token_hint}</code>
                             {!token.enabled ? (
                               <Badge variant="outline">{t("已停用")}</Badge>
@@ -888,6 +895,27 @@ export default function AgentConnection({
                   })}
                 </div>
               </div>
+
+              {execSupported ? (
+                <Field className="gap-2">
+                  <FieldLabel htmlFor="token-exec-mode">{t("命令执行模式")}</FieldLabel>
+                  <Select
+                    value={editor.execMode}
+                    onValueChange={(value) => setEditor(prev => prev ? { ...prev, execMode: value as "sandboxed" | "full_access" } : null)}
+                  >
+                    <SelectTrigger id="token-exec-mode" className="w-full"><SelectValue /></SelectTrigger>
+                    <SelectContent><SelectGroup>
+                      <SelectItem value="sandboxed">{t("沙箱（写受限）")}</SelectItem>
+                      <SelectItem value="full_access">{t("完全访问（无沙箱、无需审批）")}</SelectItem>
+                    </SelectGroup></SelectContent>
+                  </Select>
+                  {editor.execMode === "full_access" ? (
+                    <FieldDescription className="text-status-warning">
+                      {t("该令牌的命令将不经沙箱直接运行，且不再弹出审批；请仅给完全可信的 Muse 使用。")}
+                    </FieldDescription>
+                  ) : null}
+                </Field>
+              ) : null}
 
               <Field className="gap-2">
                 <FieldLabel htmlFor="token-root-scope">{t("目录范围")}</FieldLabel>

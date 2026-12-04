@@ -82,6 +82,7 @@ export default function Roots({
     safeSessionPage * SESSIONS_PAGE_SIZE,
   );
   const hasExecTokens = snapshot.agent_tokens.some((tok) => tok.enabled && tok.effective_exec);
+  const hasFullAccessToken = snapshot.agent_tokens.some((tok) => tok.enabled && tok.exec_mode === "full_access");
   const hasActiveTimedGrants = timedGrants.length > 0;
   const hasActiveTurbo = turboGrants.length > 0;
 
@@ -117,6 +118,11 @@ export default function Roots({
                   <p className="text-caption text-muted-foreground">
                     {t("开启后，Muse 可在已授权的非敏感项目文件夹内调用常见开发工具（如 git、cargo、pnpm、python）以及受控 PowerShell/cmd。命令默认运行在 Windows 写受限沙箱中；首次使用 Shell、安装依赖或请求跳出沙箱时将弹出审批窗确认。")}
                   </p>
+                  {execEnabled && hasFullAccessToken ? (
+                    <p className="text-caption font-medium text-status-warning" role="status">
+                      {t("有令牌处于完全访问模式（无沙箱、无需审批），其命令不受沙箱限制。")}
+                    </p>
+                  ) : null}
                   {!snapshot.agent_enabled ? (
                     <div className="flex flex-wrap items-center gap-2 pt-0.5">
                       <span className="text-caption text-status-warning">
