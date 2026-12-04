@@ -4360,6 +4360,7 @@ mod tests {
                         write: false,
                         exec: false,
                     },
+                    exec_mode: crate::core::agent_tokens::ExecMode::Sandboxed,
                     roots: Some(["work".into()].into()),
                 },
                 false,
@@ -4372,6 +4373,7 @@ mod tests {
                 AgentTokenDraft {
                     note: "writer-all".into(),
                     scopes: AgentTokenScopes::default(),
+                    exec_mode: crate::core::agent_tokens::ExecMode::Sandboxed,
                     roots: None,
                 },
                 false,

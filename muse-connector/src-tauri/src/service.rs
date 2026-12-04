@@ -660,6 +660,7 @@ impl ServiceController {
                 .create_agent_token(AgentTokenDraft {
                     note: String::new(),
                     scopes: crate::core::agent_tokens::AgentTokenScopes::default(),
+                    exec_mode: crate::core::agent_tokens::ExecMode::Sandboxed,
                     roots: None,
                 })
                 .await?;

@@ -60,6 +60,25 @@ impl AgentTokenScopes {
     }
 }
 
+/// CONV-P08 (D-T02): per-token command execution mode, settable only
+/// from the local desktop token editor (AgentTokenUpdate via the Tauri
+/// command) - never through the agent API. Sandboxed is the historical
+/// behavior; FullAccess runs the token's jobs unsandboxed without
+/// approval prompts, attributed as approval_source "full-access-mode".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ExecMode {
+    #[default]
+    Sandboxed,
+    FullAccess,
+}
+
+impl ExecMode {
+    pub(crate) fn is_full_access(self) -> bool {
+        matches!(self, Self::FullAccess)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AgentTokenRecord {
@@ -76,6 +95,8 @@ pub struct AgentTokenRecord {
     pub token_hint: String,
     pub enabled: bool,
     pub scopes: AgentTokenScopes,
+    #[serde(default)]
+    pub exec_mode: ExecMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub roots: Option<BTreeSet<String>>,
     pub created_at: String,
@@ -104,6 +125,7 @@ pub(crate) struct AgentPrincipal {
     pub note: String,
     pub token_hint: String,
     pub scopes: AgentTokenScopes,
+    pub exec_mode: ExecMode,
     pub roots: Option<BTreeSet<String>>,
 }
 
@@ -116,6 +138,7 @@ impl AgentPrincipal {
             note: record.note.clone(),
             token_hint: record.token_hint.clone(),
             scopes: record.scopes,
+            exec_mode: record.exec_mode,
             roots: record.roots.clone(),
         }
     }
@@ -166,6 +189,8 @@ pub struct AgentTokenDraft {
     #[serde(default)]
     pub scopes: AgentTokenScopes,
     #[serde(default)]
+    pub exec_mode: ExecMode,
+    #[serde(default)]
     pub roots: Option<BTreeSet<String>>,
 }
 
@@ -176,6 +201,8 @@ pub struct AgentTokenUpdate {
     pub note: String,
     pub enabled: bool,
     pub scopes: AgentTokenScopes,
+    #[serde(default)]
+    pub exec_mode: ExecMode,
     #[serde(default)]
     pub roots: Option<BTreeSet<String>>,
 }
@@ -190,6 +217,7 @@ pub struct AgentTokenView {
     pub token_hint: String,
     pub enabled: bool,
     pub scopes: AgentTokenScopes,
+    pub exec_mode: ExecMode,
     pub roots: Option<Vec<String>>,
     pub created_at: String,
     pub last_used_at: Option<String>,
@@ -546,6 +574,7 @@ pub(crate) fn migrate_legacy_record(legacy_secret: &str) -> LoadedAgentToken {
             token_hint: token_hint(legacy_secret),
             enabled: true,
             scopes: AgentTokenScopes::default(),
+            exec_mode: ExecMode::Sandboxed,
             roots: None,
             created_at: now_iso(),
             last_used_at: None,
