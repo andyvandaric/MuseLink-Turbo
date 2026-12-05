@@ -392,6 +392,8 @@ pub struct DesktopState {
     pub start_minimized: bool,
     #[serde(default = "default_true")]
     pub close_to_tray: bool,
+    #[serde(default = "default_true")]
+    pub update_notifications_enabled: bool,
     #[serde(default = "default_language")]
     pub language: Language,
     pub device_name: String,
@@ -412,6 +414,7 @@ impl Default for DesktopState {
             provider: ProviderSettings::default(),
             start_minimized: false,
             close_to_tray: true,
+            update_notifications_enabled: true,
             language: default_language(),
             device_name: String::new(),
             device_name_update: None,
@@ -850,9 +853,13 @@ mod tests {
     fn no_hardcoded_cjk_outside_localization_calls() {
         const UNCONVERTED_FILES: &[&str] = &[];
         fn scan(path: &std::path::Path, rel: &str, out: &mut Vec<String>) {
-            let Ok(text) = std::fs::read_to_string(path) else {
+            let Ok(raw) = std::fs::read_to_string(path) else {
                 return;
             };
+            // Normalize CRLF: the offset math below assumes one byte per
+            // line break; a CRLF checkout (Windows autocrlf) would drift
+            // the exempt-span offsets and flag localized strings.
+            let text = raw.replace("\r\n", "\n");
             // Exempt spans: the argument lists of msg(/msgf(/msg_for(/
             // msgf_for(/.text( calls (rustfmt splits them across lines, so
             // line matching is not enough). Span ends at the call's
@@ -1045,6 +1052,7 @@ mod tests {
         );
         assert!(!DesktopState::default().start_minimized);
         assert!(DesktopState::default().close_to_tray);
+        assert!(DesktopState::default().update_notifications_enabled);
         std::fs::write(
             profile.state_path(),
             r#"{"close_to_tray":false,"provider":{"kind":"cloudflare_quick"}}"#,
@@ -1052,6 +1060,7 @@ mod tests {
         .unwrap();
         let legacy = profile.load_desktop().unwrap();
         assert!(!legacy.close_to_tray);
+        assert!(legacy.update_notifications_enabled);
         assert_eq!(legacy.provider.kind, ProviderKind::Tailscale);
         std::fs::write(
             profile.state_path(),
