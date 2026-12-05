@@ -4,6 +4,8 @@
 
 <h1 align="center">MuseLink — Remote &amp; Multi-Device Connector for Muse</h1>
 
+Unofficial community fork. MuseLink-Turbo is an unofficial community fork of Aenvo/MuseLink (https://github.com/Aenvo/MuseLink). It is maintained independently by the MuseLink-Turbo fork maintainers and is not affiliated with or endorsed by Aenvo. For the canonical project, see the upstream repository.
+
 > **About this project**: This repository is a **fork** of [MuseLink](https://github.com/Aenvo/MuseLink), maintained by [andyvandaric](https://github.com/andyvandaric) and developed further from it. The original project was created by Aenvo and is released under the MIT License; this fork is likewise provided under the MIT License — Copyright (c) 2026 Aenvo. The full license text is in `LICENSE` at the repository root.
 
 ## Features added by this fork
