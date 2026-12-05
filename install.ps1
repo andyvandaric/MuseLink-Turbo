@@ -19,7 +19,8 @@ $exe = Join-Path $dir 'muse-connector.exe'
 $tmp = Join-Path $env:TEMP 'muse-connector-download.exe'
 
 Write-Host 'Fetching SHA256SUMS.txt ...'
-$sums = (Invoke-WebRequest -UseBasicParsing "$base/SHA256SUMS.txt").Content
+$sumsRaw = (Invoke-WebRequest -UseBasicParsing "$base/SHA256SUMS.txt").Content
+$sums = if ($sumsRaw -is [byte[]]) { [System.Text.Encoding]::UTF8.GetString($sumsRaw) } else { [string]$sumsRaw }
 $line = ($sums -split "`n" | Where-Object { $_ -match 'muse-connector\.exe' } | Select-Object -First 1)
 if (-not $line) { throw 'SHA256SUMS.txt has no muse-connector.exe entry.' }
 $expected = ($line -split '\s+')[0].ToLower()
