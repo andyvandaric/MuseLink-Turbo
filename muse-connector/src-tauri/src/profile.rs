@@ -853,9 +853,13 @@ mod tests {
     fn no_hardcoded_cjk_outside_localization_calls() {
         const UNCONVERTED_FILES: &[&str] = &[];
         fn scan(path: &std::path::Path, rel: &str, out: &mut Vec<String>) {
-            let Ok(text) = std::fs::read_to_string(path) else {
+            let Ok(raw) = std::fs::read_to_string(path) else {
                 return;
             };
+            // Normalize CRLF: the offset math below assumes one byte per
+            // line break; a CRLF checkout (Windows autocrlf) would drift
+            // the exempt-span offsets and flag localized strings.
+            let text = raw.replace("\r\n", "\n");
             // Exempt spans: the argument lists of msg(/msgf(/msg_for(/
             // msgf_for(/.text( calls (rustfmt splits them across lines, so
             // line matching is not enough). Span ends at the call's
