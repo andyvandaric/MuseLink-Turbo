@@ -357,7 +357,6 @@ jobs:
           & ./muse-connector/scripts/generate-fork-updater-manifest.ps1 `
             -Tag $tag `
             -Repository 'andyvandaric/MuseLink-Turbo' `
-            -Tag $tag `
             -InstallerPath (Join-Path $winDir "MuseLink-$version-windows-x64-setup.exe") `
             -SignaturePath (Join-Path $winDir "MuseLink-$version-windows-x64-setup.exe.sig") `
             -PortableZipPath (Join-Path $winDir "MuseLink-$version-windows-x64-portable.zip") `
