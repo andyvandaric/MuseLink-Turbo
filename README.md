@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="assets/muselink-logo.png" alt="Dutara 应用图标" width="128">
+  <img src="assets/muselink-logo.png" alt="MuseLink 应用图标" width="128">
 </p>
 
-<h1 align="center">Dutara · Distributed Utility for Task Automation and Remote Agents</h1>
+<h1 align="center">MuseLink · Muse连接器</h1>
 
-> **关于本项目 / About**：**Dutara**（Distributed Utility for Task Automation and Remote Agents）是 [MuseLink](https://github.com/Aenvo/MuseLink) 的一个分支（fork），由该项目派生并在此基础上继续开发。原项目由 Aenvo 创建，采用 MIT 许可证发布；本项目同样遵循 MIT 许可证——Copyright (c) 2026 Aenvo，完整许可证文本见仓库根目录 `LICENSE`。
+> **关于本项目 / About**：本仓库是 [MuseLink](https://github.com/Aenvo/MuseLink) 的一个分支（fork），由 [andyvandaric](https://github.com/andyvandaric) 维护，并在此基础上继续开发。原项目由 Aenvo 创建，采用 MIT 许可证发布；本分支同样遵循 MIT 许可证——Copyright (c) 2026 Aenvo，完整许可证文本见仓库根目录 `LICENSE`。
 
 <p align="center">
   让 Muse 跨网络远程连接你的多台 Windows、Linux 与 macOS 电脑：按暴露面选择 Tailnet 内网或加密公网入口，按设备精准点名、支持多 Muse 独立分权与树形目录限制，在内核句柄校验下安全检索与读写授权文件，并按需在 Windows 写受限沙箱、带外隔离的跨设备远程审批台（独立 PIN）与分档限时免审批下安全执行项目命令。

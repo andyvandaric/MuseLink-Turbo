@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="assets/muselink-logo.png" alt="Dutara 앱 아이콘" width="128">
+  <img src="assets/muselink-logo.png" alt="MuseLink 앱 아이콘" width="128">
 </p>
 
-<h1 align="center">Dutara — Distributed Utility for Task Automation and Remote Agents</h1>
+<h1 align="center">MuseLink — Muse용 원격 및 멀티 디바이스 커넥터</h1>
 
-> **이 프로젝트에 대해**: **Dutara**(Distributed Utility for Task Automation and Remote Agents)는 [MuseLink](https://github.com/Aenvo/MuseLink)의 포크로, 해당 프로젝트에서 파생되어 이를 기반으로 계속 개발되고 있습니다. 원 프로젝트는 Aenvo가 만들었으며 MIT 라이선스로 공개되어 있습니다. Dutara 역시 MIT 라이선스로 제공됩니다 — Copyright (c) 2026 Aenvo. 라이선스 전문은 리포지토리 루트의 `LICENSE`에 있습니다.
+> **이 프로젝트에 대해**: 이 리포지토리는 [MuseLink](https://github.com/Aenvo/MuseLink)의 포크로, [andyvandaric](https://github.com/andyvandaric)이 유지보수하며 해당 프로젝트에서 파생되어 이를 기반으로 계속 개발되고 있습니다. 원 프로젝트는 Aenvo가 만들었으며 MIT 라이선스로 공개되어 있습니다. 이 포크 역시 MIT 라이선스로 제공됩니다 — Copyright (c) 2026 Aenvo. 라이선스 전문은 리포지토리 루트의 `LICENSE`에 있습니다.
 
 <p align="center">
   어디서나 Muse를 Windows, Linux, macOS 컴퓨터에 안전하게 원격 연결합니다. 노출 범위에 따라 Tailnet 전용 사설망 또는 암호화 HTTPS 엔드포인트를 선택하고, 기기 이름 지정·멀티 Muse 전용 토큰 및 폴더 트리 권한 제어·OS 핸들 검증 파일 접근을 제공하며, 필요 시 Windows 쓰기 제한 샌드박스, 대역 외로 완전 격리된 크로스 디바이스 원격 승인 콘솔(독립 PIN 지원) 및 메모리 전용 시간 제한 자동 승인 하에 프로젝트 명령을 실행할 수 있습니다.

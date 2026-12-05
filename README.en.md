@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="assets/muselink-logo.png" alt="Dutara app icon" width="128">
+  <img src="assets/muselink-logo.png" alt="MuseLink app icon" width="128">
 </p>
 
-<h1 align="center">Dutara — Distributed Utility for Task Automation and Remote Agents</h1>
+<h1 align="center">MuseLink — Remote &amp; Multi-Device Connector for Muse</h1>
 
-> **About this project**: **Dutara** (Distributed Utility for Task Automation and Remote Agents) is a fork of [MuseLink](https://github.com/Aenvo/MuseLink), derived from that project and developed further from it. The original project was created by Aenvo and is released under the MIT License; Dutara is likewise provided under the MIT License — Copyright (c) 2026 Aenvo. The full license text is in `LICENSE` at the repository root.
+> **About this project**: This repository is a **fork** of [MuseLink](https://github.com/Aenvo/MuseLink), maintained by [andyvandaric](https://github.com/andyvandaric) and developed further from it. The original project was created by Aenvo and is released under the MIT License; this fork is likewise provided under the MIT License — Copyright (c) 2026 Aenvo. The full license text is in `LICENSE` at the repository root.
 
 <p align="center">
   Remotely connect Muse to your Windows, Linux, and macOS computers from anywhere: choose Tailnet-only private or encrypted public HTTPS endpoints, target devices by name, scope multiple Muses with per-token operations and folder trees, safely search, read, and write files via OS-verified handles, and optionally run Windows commands inside a write-restricted sandbox with an out-of-band cross-device approval console, independent PIN, and memory-only timed auto-approve.
