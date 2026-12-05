@@ -70,7 +70,7 @@ fixed.
   <a href="./LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/License-MIT-green"></a>
 </p>
 
-![MuseLink overview with Turbo mode active banner, connection status, and the connection endpoint](assets/readme/en/overview.png)
+![MuseLink overview with Turbo mode active banner, connection status, and the file activity session chart](assets/readme/en/overview.png)
 
 ## Key highlights
 
