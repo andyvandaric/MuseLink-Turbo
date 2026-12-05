@@ -105,7 +105,7 @@ The setup guide in the lower-right corner walks you through granting file access
       <sub>Multi-Muse · Dedicated tokens &amp; name sync</sub>
     </td>
     <td width="33%" align="center">
-      <a href="assets/readme/en/token-editor.png"><img src="assets/readme/en/token-editor.png" alt="Edit Muse token modal showing scoped operation switches and folder-tree checkboxes"></a><br>
+      <a href="assets/readme/en/token-editor.png"><img src="assets/readme/en/token-editor.png" alt="Edit Muse token modal showing Full access mode, the Turbo approval notice, scoped operation switches, and folder scope"></a><br>
       <sub>Scoped permissions · Operations &amp; folder tree</sub>
     </td>
     <td width="33%" align="center">
