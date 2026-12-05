@@ -70,7 +70,7 @@ fixed.
   <a href="./LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/License-MIT-green"></a>
 </p>
 
-![MuseLink overview showing connection status, the connection endpoint, and file activity](assets/readme/en/overview.png)
+![MuseLink overview with Turbo mode active banner, connection status, and the connection endpoint](assets/readme/en/overview.png)
 
 ## Key highlights
 
@@ -87,11 +87,11 @@ The setup guide in the lower-right corner walks you through granting file access
 <table>
   <tr>
     <td width="33%" align="center">
-      <a href="assets/readme/en/setup-guide.png"><img src="assets/readme/en/setup-guide.png" alt="Connection tab choosing endpoints by exposure, showing Tailscale Serve Tailnet-only mode and custom HTTPS port"></a><br>
+      <a href="assets/readme/en/setup-guide.png"><img src="assets/readme/en/setup-guide.png" alt="Connection tab with Turbo mode active, showing the setup guide card, device name, and the Tailscale Funnel connection method on port 443"></a><br>
       <sub>Connection mode · Tailnet-only Serve / Funnel</sub>
     </td>
     <td width="33%" align="center">
-      <a href="assets/readme/en/file-access.png"><img src="assets/readme/en/file-access.png" alt="File Access cross-device remote approval settings showing routing mode, independent high-risk PIN, and paired approval devices"></a><br>
+      <a href="assets/readme/en/file-access.png"><img src="assets/readme/en/file-access.png" alt="File Access command authorization showing the Turbo Mode panel on and the per-token Full access mode panel"></a><br>
       <sub>Cross-device setup · Routing, PIN &amp; paired devices</sub>
     </td>
     <td width="33%" align="center">
@@ -101,7 +101,7 @@ The setup guide in the lower-right corner walks you through granting file access
   </tr>
   <tr>
     <td width="33%" align="center">
-      <a href="assets/readme/en/multi-tokens.png"><img src="assets/readme/en/multi-tokens.png" alt="Connection tab showing multiple named Muse tokens with synced names, notes, and pending first-connect state"></a><br>
+      <a href="assets/readme/en/multi-tokens.png"><img src="assets/readme/en/multi-tokens.png" alt="Connection tab showing a Muse token with Full access · No sandbox and Turbo active chips, with the per-token mode selector open"></a><br>
       <sub>Multi-Muse · Dedicated tokens &amp; name sync</sub>
     </td>
     <td width="33%" align="center">
