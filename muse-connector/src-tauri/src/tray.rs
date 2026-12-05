@@ -75,12 +75,31 @@ pub fn refresh(app: &AppHandle) {
         let pending = state.pending_approval_count();
         if pending > 0 {
             tooltip.push('\n');
-            tooltip.push_str(&match language {
-                Language::Chinese => format!("待审批命令：{pending} 条"),
-                Language::English => format!("Pending approvals: {pending}"),
-                Language::Japanese => format!("承認待ちコマンド：{pending} 件"),
-                Language::Korean => format!("승인 대기 명령: {pending}건"),
-            });
+            tooltip.push_str(&crate::profile::msgf_for(
+                language,
+                "待审批命令：{} 条",
+                "Pending approvals: {}",
+                "承認待ちコマンド：{} 件",
+                "승인 대기 명령: {}건",
+                &[&pending],
+            ));
+        }
+        let turbo_grants = state.active_turbo_grants();
+        if !turbo_grants.is_empty() {
+            tooltip.push('\n');
+            let labels = turbo_grants
+                .iter()
+                .map(|g| g.token_label.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            tooltip.push_str(&crate::profile::msgf_for(
+                language,
+                "⚠ Turbo 模式开启中：{}",
+                "⚠ Turbo mode active: {}",
+                "⚠ Turbo モード有効：{}",
+                "⚠ Turbo 모드 활성 중: {}",
+                &[&labels],
+            ));
         }
         let (grant_count, has_full) = state.active_timed_grant_summary();
         if grant_count > 0 {
@@ -101,19 +120,23 @@ pub fn refresh(app: &AppHandle) {
                 )
             });
         }
-        if language == Language::Chinese {
-            tooltip.push('\n');
-            tooltip.push_str(&status.note);
-        }
+        // CONV-P04: status notes are composed in the app language at the
+        // source now, so the note joins the tooltip in every language (it
+        // was previously appended only in Chinese mode, when notes were
+        // Chinese-only).
+        tooltip.push('\n');
+        tooltip.push_str(&status.note);
         let _ = tray.set_tooltip(Some(tooltip));
     }
     let items = app.state::<TrayItems>();
-    let _ = items.status.set_text(match language {
-        Language::English => format!("Status: {health}"),
-        Language::Japanese => format!("ステータス：{health}"),
-        Language::Korean => format!("상태: {health}"),
-        Language::Chinese => format!("状态：{health}"),
-    });
+    let _ = items.status.set_text(crate::profile::msgf_for(
+        language,
+        "状态：{}",
+        "Status: {}",
+        "ステータス：{}",
+        "상태: {}",
+        &[&health],
+    ));
     let _ = items.toggle.set_text(if status.enabled {
         language.text(
             "暂停连接",
@@ -173,15 +196,29 @@ pub fn show_main(app: &AppHandle) {
             return;
         }
         if let Err(error) = open_main(&handle) {
-            state
-                .logs
-                .runtime_entry("error", &format!("无法打开主窗口：{error}"));
+            state.logs.runtime_entry(
+                "error",
+                &crate::profile::msgf(
+                    "无法打开主窗口：{}",
+                    "Could not open the main window: {}",
+                    "Could not open the main window: {}",
+                    "Could not open the main window: {}",
+                    &[&error],
+                ),
+            );
         }
     }) && let Some(state) = app.try_state::<Services>()
     {
-        state
-            .logs
-            .runtime_entry("error", &format!("无法调度主窗口：{error}"));
+        state.logs.runtime_entry(
+            "error",
+            &crate::profile::msgf(
+                "无法调度主窗口：{}",
+                "Could not schedule the main window: {}",
+                "Could not schedule the main window: {}",
+                "Could not schedule the main window: {}",
+                &[&error],
+            ),
+        );
     }
 }
 
