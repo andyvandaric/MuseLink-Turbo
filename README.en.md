@@ -6,51 +6,40 @@
 
 > **About this project**: This repository is a **fork** of [MuseLink](https://github.com/Aenvo/MuseLink), maintained by [andyvandaric](https://github.com/andyvandaric) and developed further from it. The original project was created by Aenvo and is released under the MIT License; this fork is likewise provided under the MIT License — Copyright (c) 2026 Aenvo. The full license text is in `LICENSE` at the repository root.
 
-## Features added by this fork
+## Turbo integration (this fork)
 
-### Turbo mode (per token)
-A persistent, per-token grant that lets a token's jobs run **without
-per-job approval prompts**. The grant is stored on the device in its
-own store (`exec-turbo-grants.json`) and stays active across app
-restarts and connection pause/resume — pausing only clears the
-in-memory cache; only an explicit revoke ends the grant. While Turbo
-runs, the app banner, the File Access page, and the tray tooltip show
-its elapsed time and how many commands it has approved, every
-Turbo-approved command is audit-tagged `turbo:<grant_id>`, and Turbo
-can be switched off in one click, optionally aborting running
-commands. Turbo shares the approval decision point with timed grants
-and supersedes them for that token.
+This fork adds **Turbo**, a per-token execution layer on top of upstream
+MuseLink. Every agent token carries two independent settings:
 
-### Exec mode (per token, independent of Turbo)
-Every token carries an execution mode: **Sandboxed** (jobs always run
-in the restricted sandbox) or **Full access** (jobs always run
-unsandboxed). The mode governs the sandbox only; Turbo governs
-approval only — all four combinations work independently, and records
-attribute the approval source and the sandbox state separately. Each
-token row in the UI shows a mode chip (Sandboxed / Full access · No
-sandbox) and can switch mode inline; switching to Full access asks for
-confirmation.
+- **Exec mode** — *Full access* runs jobs with no sandbox; *Sandboxed*
+  runs them inside the restricted sandbox. This axis controls **where**
+  a job may act.
+- **Turbo** — a persistent grant, per token, that lets that token's jobs
+  run **without per-job approval prompts**. This axis controls
+  **whether** each job waits for a human tap.
 
-### Preprod profile
-The app can run as a separate **preprod profile** alongside a
-production install — its own run home and single-instance key, sharing
-the production code path with real local roots (no development
-fixtures), so a test instance never collides with the live one.
+The two axes combine freely: a token can be sandboxed with approvals,
+sandboxed with Turbo, full-access with approvals, or full-access with
+Turbo. Grants are created in the desktop app, stored on the device,
+survive restarts, and can be revoked at any time. Token storage is
+hashed and supports multiple tokens side by side; connections made with
+an existing token keep working unchanged (a legacy single token is
+migrated automatically on first launch).
 
-### Automatic port relocation
-If the funnel port the app aims for is taken, it climbs a candidate
-ladder and stays reachable; the winning **effective port is persisted**
-back into the app state, so the next launch starts on the right port.
+**To use it:** in the MuseLink desktop app, select (or create) an agent
+token, set its exec mode, and enable Turbo for that token. Connect your
+agent with that token as usual — its jobs then run at the sandbox level
+you chose, with no approval prompts while Turbo is on.
 
-### Hashed multi-token store
-Agent tokens are stored hashed, several side by side. A legacy single
-token is migrated automatically on first launch — existing connections
-keep working with no reconfiguration.
+The app also ships a separate **Preprod profile** for pre-release
+testing: it runs from its own home directory alongside the production
+profile, and its funnel port relocates automatically when the target
+port is taken, with the winning effective port persisted for the next
+launch.
 
-### GUI language purity
-English mode ships with no hard-coded Chinese strings, guarded by a
-build-wired purity check; a swapped English/Korean value pair is
-fixed.
+Everything else in this fork tracks upstream MuseLink, including the
+merged upstream v0.5.1 release; upstream features and behaviour are
+unchanged apart from the Turbo layer described above.
 <p align="center">
   Remotely connect Muse to your Windows, Linux, and macOS computers from anywhere: choose Tailnet-only private or encrypted public HTTPS endpoints, target devices by name, scope multiple Muses with per-token operations and folder trees, safely search, read, and write files via OS-verified handles, and optionally run Windows commands inside a write-restricted sandbox with an out-of-band cross-device approval console, independent PIN, and memory-only timed auto-approve.
 </p>
