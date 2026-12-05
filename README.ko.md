@@ -124,6 +124,27 @@
 
 **이 포크:** Turbo 포크 빌드(Windows x64, 서명되지 않은 포터블 exe)는 이 포크의 [릴리스 페이지](https://github.com/andyvandaric/MuseLink-Turbo/releases)에 게시되어 있습니다. 최신 포크 릴리스를 다운로드하고 `muse-connector.exe`를 실행한 뒤 릴리스 설명의 설치 안내를 따르세요. 바이너리는 코드 서명되어 있지 않아 첫 실행 시 Windows SmartScreen 경고가 표시됩니다. Turbo를 사용하려면 앱에서 토큰을 선택하고 실행 모드를 설정한 뒤 해당 토큰의 Turbo를 활성화하세요(위 "이 포크에서 추가된 기능" 참조). 아래 표의 업스트림 빌드에는 이 포크의 기능이 포함되지 않습니다.
 
+**한 줄 설치 (이 fork):**
+
+Windows (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/andyvandaric/MuseLink-Turbo/main/install.ps1 | iex
+```
+
+macOS:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/andyvandaric/MuseLink-Turbo/main/install.sh | sh
+```
+
+Linux:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/andyvandaric/MuseLink-Turbo/main/install.sh | sh
+```
+
+스크립트는 이 fork의 최신 릴리스를 다운로드하고 해당 릴리스의 `SHA256SUMS.txt`로 SHA256을 검증한 뒤 설치합니다. 정직한 안내: Windows 바이너리는 서명되지 않아 첫 실행 시 SmartScreen 경고가 표시될 수 있습니다. macOS 빌드는 adhoc 서명이며 공증을 받지 않았습니다 — 설치 스크립트가 격리 플래그를 제거하므로 바로 열 수 있습니다.
 
 [GitHub Releases](https://github.com/Aenvo/MuseLink/releases/latest)에서 Windows x64, Linux x64, 또는 macOS Universal(Apple Silicon 및 Intel) 빌드를 선택해 다운로드하세요(Windows 빌드는 WebView2가 필요합니다).
 

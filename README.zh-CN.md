@@ -142,6 +142,27 @@ Full access 时会要求确认。
 
 **本分支：** Turbo 分支构建（Windows x64，未签名便携 exe）发布在本分支的[发布页](https://github.com/andyvandaric/MuseLink-Turbo/releases)。下载最新 fork 版本，运行 `muse-connector.exe`，并遵循发布说明中的安装说明——该二进制未做代码签名，首次运行时 Windows SmartScreen 会发出警告。使用 Turbo：在应用中选择令牌、设置其执行模式，并为该令牌启用 Turbo（见上方“本分支新增功能”）。下方表格中的上游构建不包含本分支的功能。
 
+**一行安装（本 fork）：**
+
+Windows (PowerShell)：
+
+```powershell
+irm https://raw.githubusercontent.com/andyvandaric/MuseLink-Turbo/main/install.ps1 | iex
+```
+
+macOS：
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/andyvandaric/MuseLink-Turbo/main/install.sh | sh
+```
+
+Linux：
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/andyvandaric/MuseLink-Turbo/main/install.sh | sh
+```
+
+脚本会下载本 fork 的最新版本，并用该版本的 `SHA256SUMS.txt` 校验 SHA256 后再安装。诚实说明：Windows 二进制未签名，首次运行可能出现 SmartScreen 警告；macOS 构建为 adhoc 签名、未经公证——安装脚本会移除隔离标记，可直接打开。
 
 在 [GitHub Releases](https://github.com/Aenvo/MuseLink/releases/latest) 选择 Windows x64、Linux x64 或 macOS（Apple Silicon & Intel 通用版）安装文件（Windows 版本需要 WebView2）。
 
