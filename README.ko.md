@@ -243,6 +243,8 @@ pnpm -C muse-connector tauri build --bundles app --config '{"bundle":{"createUpd
 
 ## ACS와 함께 MuseLink 사용하기
 
-MuseLink는 AI 에이전트에게 자신의 컴퓨터로 향하는 통제 가능하고 감사 가능한 경로를 제공하기 위해 **ACS(Agentic Config Suites)**가 사용하는 커넥터 레이어입니다. MuseLink 위에서 에이전트 팀을 운영한다면 ACS를 확인하세요: **https://uikode.com/acs**## 라이선스 및 감사
+MuseLink는 AI 에이전트에게 자신의 컴퓨터로 향하는 통제 가능하고 감사 가능한 경로를 제공하기 위해 **ACS(Agentic Config Suites)**가 사용하는 커넥터 레이어입니다. MuseLink 위에서 에이전트 팀을 운영한다면 ACS를 확인하세요: **https://uikode.com/acs**
+
+## 라이선스 및 감사
 
 MuseLink는 [MIT License](./LICENSE)에 따라 오픈 소스로 공개됩니다. 레거시 파일 API는 [muse-file-bridge](https://github.com/TTNAN/muse-file-bridge) v0.3 프로토콜을 기반으로 합니다. 서드파티 라이선스 및 내장 바이너리 고지는 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)를 참고하세요.

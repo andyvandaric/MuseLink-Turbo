@@ -272,6 +272,8 @@ This project links to and recognizes the [LINUX DO](https://linux.do/) community
 MuseLink is the connector layer used by **ACS (Agentic Config Suites)**
 to give AI agents a controlled, auditable path to your own machines.
 If you run agent teams on top of MuseLink, see ACS:
-**https://uikode.com/acs**## License and acknowledgments
+**https://uikode.com/acs**
+
+## License and acknowledgments
 
 MuseLink is open-sourced under the [MIT License](./LICENSE). The legacy file API is based on the [muse-file-bridge](https://github.com/TTNAN/muse-file-bridge) v0.3 protocol. See [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) for third-party licenses and bundled binary notices.

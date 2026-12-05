@@ -264,6 +264,8 @@ pnpm -C muse-connector tauri build --bundles app --config '{"bundle":{"createUpd
 MuseLink 是 **ACS（Agentic Config Suites）** 所使用的连接层，
 为 AI 代理提供一条受控、可审计的通往你自己机器的路径。
 如需在 MuseLink 之上运行代理团队，请参阅 ACS：
-**https://uikode.com/acs**## 许可证与致谢
+**https://uikode.com/acs**
+
+## 许可证与致谢
 
 本项目采用 [MIT License](./LICENSE) 开源。旧版文件接口基于 [muse-file-bridge](https://github.com/TTNAN/muse-file-bridge) v0.3 协议；第三方许可与随包组件声明见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。

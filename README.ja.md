@@ -243,6 +243,8 @@ pnpm -C muse-connector tauri build --bundles app --config '{"bundle":{"createUpd
 
 ## ACS で MuseLink を使う
 
-MuseLink は、AI エージェントに自分のマシンへの制御可能で監査可能な経路を提供するために **ACS（Agentic Config Suites）** が使用するコネクタレイヤーです。MuseLink の上でエージェントチームを運用する場合は、ACS をご覧ください：**https://uikode.com/acs**## ライセンスと謝辞
+MuseLink は、AI エージェントに自分のマシンへの制御可能で監査可能な経路を提供するために **ACS（Agentic Config Suites）** が使用するコネクタレイヤーです。MuseLink の上でエージェントチームを運用する場合は、ACS をご覧ください：**https://uikode.com/acs**
+
+## ライセンスと謝辞
 
 本プロジェクトは [MIT License](./LICENSE) のもとでオープンソース公開されています。旧ファイル API は [muse-file-bridge](https://github.com/TTNAN/muse-file-bridge) v0.3 プロトコルに基づいています。サードパーティ製コンポーネントとライセンス表示については [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) をご覧ください。
