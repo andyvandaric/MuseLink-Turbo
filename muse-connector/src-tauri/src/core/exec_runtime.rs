@@ -18,7 +18,33 @@ use super::exec_policy::{
 };
 use super::token;
 
-const MAX_CONCURRENT_RUNNING: usize = 4;
+/// Default ceiling for concurrently running exec jobs across all tokens.
+///
+/// Upstream shipped this as a hard-coded 4 (a90aa08, sized for a single
+/// desktop user); a fleet of agent sessions sharing one connector hits
+/// that ceiling in normal parallel work and gets HTTP 429 "too many
+/// commands running". The fork therefore reads the ceiling from the
+/// MUSE_CONNECTOR_MAX_CONCURRENT_EXEC environment variable (the
+/// codebase's config-env prefix, as in updater.rs): a positive integer
+/// overrides the ceiling, 0 means no ceiling, and an unset or
+/// unparseable value falls back to this default — 16x the upstream
+/// ceiling, aligned with MAX_RETAINED_JOBS, comfortably above a
+/// fleet's realistic parallel load, still an emergency brake
+/// against runaway loops. Per-job resource limits (SpawnConfig
+/// process/memory caps) are a separate guard and are unaffected.
+const DEFAULT_MAX_CONCURRENT_RUNNING: usize = 64;
+const MAX_CONCURRENT_RUNNING_ENV: &str = "MUSE_CONNECTOR_MAX_CONCURRENT_EXEC";
+
+fn max_concurrent_running() -> usize {
+    match std::env::var(MAX_CONCURRENT_RUNNING_ENV) {
+        Ok(raw) => match raw.trim().parse::<usize>() {
+            Ok(0) => usize::MAX,
+            Ok(value) => value,
+            Err(_) => DEFAULT_MAX_CONCURRENT_RUNNING,
+        },
+        Err(_) => DEFAULT_MAX_CONCURRENT_RUNNING,
+    }
+}
 const MAX_RETAINED_JOBS: usize = 64;
 const MAX_RECENT_EXECS: usize = 30;
 const JOB_RETENTION: Duration = Duration::from_secs(15 * 60);
@@ -1582,7 +1608,7 @@ impl ExecRuntime {
                 self.finish_prune(outcome);
                 state = self.state.lock().unwrap();
             }
-            if state.running_count() >= MAX_CONCURRENT_RUNNING {
+            if state.running_count() >= max_concurrent_running() {
                 return Err(ExecSubmitError::Busy);
             }
             // Approval axis: Turbo (and only Turbo, besides the
@@ -1905,7 +1931,7 @@ impl ExecRuntime {
                     (Some((pending, None)), remaining, outcome.expired_approvals)
                 }
                 ApprovalDecision::AllowOnce | ApprovalDecision::AllowSession => {
-                    if state.running_count() >= MAX_CONCURRENT_RUNNING {
+                    if state.running_count() >= max_concurrent_running() {
                         if let Some(job) = state.jobs.get_mut(&pending.view.job_id) {
                             job.status = ExecJobStatus::Failed;
                             job.error = Some("too many running commands".into());
@@ -2612,6 +2638,92 @@ mod tests {
 
     use crate::core::audit::Audit;
     use crate::profile::{ProfileKind, RuntimeProfile};
+
+    #[test]
+    fn exec_concurrency_ceiling_defaults_loose_and_env_overrides() {
+        // PM2-055: the upstream ceiling of 4 running jobs across all
+        // tokens rejected parallel fleet sessions with HTTP 429. The
+        // accessor semantics are pinned here: unset or unparseable ->
+        // the loose default (64); a positive integer overrides; 0
+        // means no ceiling. Env is process-global, but no other test in
+        // this module reads the knob (submit itself is Windows-gated),
+        // and the variable is removed again before the test ends.
+        unsafe { std::env::remove_var(MAX_CONCURRENT_RUNNING_ENV) };
+        assert_eq!(DEFAULT_MAX_CONCURRENT_RUNNING, 64);
+        assert_eq!(max_concurrent_running(), 64);
+        unsafe { std::env::set_var(MAX_CONCURRENT_RUNNING_ENV, "0") };
+        assert_eq!(max_concurrent_running(), usize::MAX);
+        unsafe { std::env::set_var(MAX_CONCURRENT_RUNNING_ENV, "7") };
+        assert_eq!(max_concurrent_running(), 7);
+        unsafe { std::env::set_var(MAX_CONCURRENT_RUNNING_ENV, "not-a-number") };
+        assert_eq!(max_concurrent_running(), 64);
+        unsafe { std::env::remove_var(MAX_CONCURRENT_RUNNING_ENV) };
+
+        // Gate behavior: five running jobs — past the old hard ceiling
+        // of 4 — do not trip the Busy gate on the default; a full
+        // default's worth of running jobs does.
+        let home = std::env::temp_dir().join(format!("muse-exec-ceil-{}", token::generate()));
+        std::fs::create_dir_all(&home).unwrap();
+        let profile = RuntimeProfile {
+            kind: ProfileKind::Development,
+            home: home.clone(),
+            onboarding_qa: false,
+        };
+        let (access, err) = AccessRuntime::open(&profile);
+        assert!(err.is_none());
+        let exec = ExecRuntime::new(&home, true, access);
+        let (state_tx, _) = tokio::sync::watch::channel(0u64);
+        let insert_running =
+            |st: &mut State, i: usize, state_tx: &tokio::sync::watch::Sender<u64>| {
+                st.jobs.insert(
+                    format!("job_run_{i}"),
+                    JobRecord {
+                        token_id: "tok_1".into(),
+                        token_label: "Muse-A".into(),
+                        workspace_key: PathBuf::from("c:/proj"),
+                        id: format!("job_run_{i}"),
+                        status: ExecJobStatus::Running,
+                        sandboxed: true,
+                        tier: RiskTier::Session,
+                        root: "work".into(),
+                        cwd_rel: "proj".into(),
+                        exit_code: None,
+                        stdout: String::new(),
+                        stderr: String::new(),
+                        truncated: false,
+                        duration_ms: None,
+                        error: None,
+                        approval_id: None,
+                        risk_tags: vec!["shell_cmd"],
+                        approval_expires: None,
+                        updated_at: Instant::now(),
+                        cancel_flag: Arc::new(AtomicBool::new(false)),
+                        done_signal: Arc::new((Mutex::new(false), Condvar::new())),
+                        state_tx: state_tx.clone(),
+                    },
+                );
+            };
+        {
+            let mut st = exec.state.lock().unwrap();
+            for i in 0..5 {
+                insert_running(&mut st, i, &state_tx);
+            }
+            assert_eq!(st.running_count(), 5);
+            assert!(
+                st.running_count() < max_concurrent_running(),
+                "5 running jobs must not hit the ceiling on the default"
+            );
+            for i in 5..64 {
+                insert_running(&mut st, i, &state_tx);
+            }
+            assert_eq!(st.running_count(), 64);
+            assert!(
+                st.running_count() >= max_concurrent_running(),
+                "a full default of running jobs trips the gate"
+            );
+        }
+        std::fs::remove_dir_all(&home).ok();
+    }
 
     #[test]
     fn expired_approval_sets_actor_and_audits_and_expired_session_is_marked() {
