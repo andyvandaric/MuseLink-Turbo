@@ -6177,6 +6177,7 @@ mod tests {
             .create_agent_token(AgentTokenDraft {
                 note: "posture-test".into(),
                 scopes: crate::core::agent_tokens::AgentTokenScopes::default(),
+                exec_mode: crate::core::agent_tokens::ExecMode::Sandboxed,
                 roots: None,
             })
             .await
