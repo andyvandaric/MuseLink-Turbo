@@ -1,212 +1,377 @@
-name: Fork Release Build (Windows)
+name: Fork release build (final form)
+
+# Purpose-built release lane for the MuseLink-Turbo fork, final form
+# (PM2-036): full Tauri bundles per OS mirroring upstream v0.5.2's asset
+# types, signed with the FORK's own Tauri updater key (repo secrets
+# TAURI_SIGNING_PRIVATE_KEY / TAURI_SIGNING_PRIVATE_KEY_PASSWORD), and an
+# assemble job that generates latest.json + SHA256SUMS.txt with upstream's
+# own generate-updater-manifest.ps1. The assemble job only uploads the
+# finished set as a workflow artifact; publishing a Release stays a
+# separate, gated step.
 
 on:
   workflow_dispatch:
     inputs:
       source_ref:
-        description: "Source ref to build (default: the dispatched ref)"
+        description: 'Ref to build (branch, tag or SHA)'
         required: false
-        type: string
-  push:
-    branches:
-      - feat/turbo-integration
-    paths:
-      - ".github/workflows/fork-release-build.yml"
-      - "muse-connector/**"
+        default: 'main'
+      release_tag:
+        description: 'Release tag the manifest URLs point at'
+        required: false
+        default: 'v0.5.1-turbo.2'
+      version:
+        description: 'Product version used in asset names'
+        required: false
+        default: '0.5.1'
 
 permissions:
   contents: read
+  id-token: write
+  attestations: write
 
 jobs:
+  source:
+    name: Resolve source
+    runs-on: ubuntu-22.04
+    outputs:
+      commit: ${{ steps.resolve.outputs.commit }}
+    steps:
+      - name: Check out source ref
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref }}
+      - name: Resolve commit
+        id: resolve
+        run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
   build-windows:
-    name: Build Windows release exe (unsigned)
+    name: Windows assets (setup.exe, portable.zip, bare exe)
+    needs: source
     runs-on: windows-latest
     timeout-minutes: 60
     env:
-      CARGO_TERM_COLOR: always
-      RUST_BACKTRACE: "1"
+      SOURCE_COMMIT: ${{ needs.source.outputs.commit }}
     steps:
-      - name: Check out repository
+      - name: Check out pinned source
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.source_ref || github.ref }}
-
-      - name: Record source commit
+          ref: ${{ needs.source.outputs.commit }}
+      - name: Verify checked-out source
         shell: bash
-        run: echo "SOURCE_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
-
-      - name: Install pnpm
+        run: test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
+      - name: Set up pnpm
         uses: pnpm/action-setup@v4
         with:
           version: 11.7.0
-
-      - name: Install Node.js
+      - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
           cache-dependency-path: muse-connector/pnpm-lock.yaml
-
-      - name: Cache Rust build
+      - name: Set up Rust cache
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: muse-connector/src-tauri
-
-      - name: Install frontend dependencies
-        working-directory: muse-connector
-        run: pnpm install --frozen-lockfile
-
-      - name: Build frontend
-        working-directory: muse-connector
-        run: pnpm build
-
-      - name: Build release exe
-        working-directory: muse-connector/src-tauri
-        run: cargo build --release --features tauri/custom-protocol
-
-      - name: Upload release exe
-        uses: actions/upload-artifact@v4
-        with:
-          name: muse-connector-windows-x64-${{ env.SOURCE_COMMIT }}
-          path: muse-connector/src-tauri/target/release/muse-connector.exe
-          if-no-files-found: error
-
-  build-macos:
-    name: Build macOS Universal (dmg & app.zip, unsigned)
-    runs-on: macos-latest
-    timeout-minutes: 60
-    env:
-      CARGO_TERM_COLOR: always
-      RUST_BACKTRACE: "1"
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.source_ref || github.ref }}
-
-      - name: Record source commit
-        shell: bash
-        run: echo "SOURCE_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
-
-      - name: Add Apple Silicon and Intel Rust targets
-        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 11.7.0
-
-      - name: Install Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: muse-connector/pnpm-lock.yaml
-
-      - name: Cache Rust build
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: muse-connector/src-tauri
-
       - name: Install frontend dependencies
         run: pnpm -C muse-connector install --frozen-lockfile
-
       - name: Build frontend
         run: pnpm -C muse-connector build
-
-      - name: Build Universal app and dmg (updater artifacts off)
-        run: pnpm -C muse-connector tauri build --target universal-apple-darwin --bundles app,dmg --ci --config '{"bundle":{"createUpdaterArtifacts":false}}'
-
-      - name: Package release assets (table naming)
-        shell: bash
+      - name: Build connector binary (no bundle)
+        run: pnpm -C muse-connector tauri build --no-bundle --ci
+      - name: Package Windows portable zip and NSIS installer
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
-          set -euo pipefail
-          bdir=muse-connector/src-tauri/target/universal-apple-darwin/release/bundle
-          outdir="$RUNNER_TEMP/fork-release-assets"
-          mkdir -p "$outdir"
-          dmg=$(find "$bdir/dmg" -maxdepth 1 -name '*.dmg' | head -n 1)
-          cp "$dmg" "$outdir/MuseLink-0.5.1-macos-universal.dmg"
-          app=$(find "$bdir/macos" -maxdepth 1 -name '*.app' | head -n 1)
-          ditto -c -k --sequesterRsrc --keepParent "$app" "$outdir/MuseLink-0.5.1-macos-universal.app.zip"
-          ls -la "$outdir"
-          echo "ASSET_DIR=$outdir" >> "$GITHUB_ENV"
-
-      - name: Upload macOS assets
+          $version = "${{ inputs.version }}"
+          $work = Join-Path $env:RUNNER_TEMP "muselink-win-$version"
+          $portableDir = Join-Path $work "MuseLink-$version-windows-x64-portable"
+          $outDir = Join-Path $work "out"
+          $null = New-Item -ItemType Directory -Force -Path $outDir
+          $installer = Join-Path $outDir "MuseLink-$version-windows-x64-setup.exe"
+          $sig = "$installer.sig"
+          $zip = Join-Path $outDir "MuseLink-$version-windows-x64-portable.zip"
+          & ./muse-connector/scripts/package-portable.ps1 `
+            -ConnectorExe "muse-connector/src-tauri/target/release/muse-connector.exe" `
+            -Destination $portableDir `
+            -NsisDestination $installer `
+            -SignatureDestination $sig
+          Compress-Archive -Path "$portableDir\*" -DestinationPath $zip -Force
+          Copy-Item "muse-connector/src-tauri/target/release/muse-connector.exe" (Join-Path $outDir "muse-connector.exe")
+          Get-ChildItem -LiteralPath $outDir -File | ForEach-Object { Write-Host ("- {0} ({1} bytes)" -f $_.Name, $_.Length) }
+          "out_dir=$outDir" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+        id: win_pack
+      - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: muse-connector-macos-universal-${{ env.SOURCE_COMMIT }}
-          path: ${{ env.ASSET_DIR }}/*
+          name: windows-assets
+          path: ${{ steps.win_pack.outputs.out_dir }}/*
           if-no-files-found: error
+      - name: Attest Windows artifacts
+        uses: actions/attest@v4
+        with:
+          subject-path: ${{ steps.win_pack.outputs.out_dir }}/*
 
   build-linux:
-    name: Build Linux x64 (AppImage & deb, unsigned)
+    name: Linux assets (AppImage, deb)
+    needs: source
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     env:
-      CARGO_TERM_COLOR: always
-      RUST_BACKTRACE: "1"
+      SOURCE_COMMIT: ${{ needs.source.outputs.commit }}
     steps:
-      - name: Check out repository
+      - name: Check out pinned source
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.source_ref || github.ref }}
-
-      - name: Record source commit
-        shell: bash
-        run: echo "SOURCE_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
-
-      - name: Install Linux Tauri dependencies
+          ref: ${{ needs.source.outputs.commit }}
+      - name: Verify checked-out source
+        run: test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
+      - name: Install Linux build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
-            build-essential pkg-config file patchelf zsync \
-            libwebkit2gtk-4.1-dev libgtk-3-dev \
-            libayatana-appindicator3-dev librsvg2-dev \
-            libsoup-3.0-dev libxdo-dev libssl-dev
-
-      - name: Install pnpm
+          sudo apt-get install -y build-essential pkg-config file patchelf zsync \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libsoup-3.0-dev libxdo-dev libssl-dev
+      - name: Set up pnpm
         uses: pnpm/action-setup@v4
         with:
           version: 11.7.0
-
-      - name: Install Node.js
+      - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
           cache-dependency-path: muse-connector/pnpm-lock.yaml
-
-      - name: Cache Rust build
+      - name: Set up Rust cache
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: muse-connector/src-tauri
-
       - name: Install frontend dependencies
         run: pnpm -C muse-connector install --frozen-lockfile
-
       - name: Build frontend
         run: pnpm -C muse-connector build
+      - name: Build Linux bundles (AppImage & deb)
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: pnpm -C muse-connector tauri build --bundles appimage,deb --ci
+      - name: Stage Linux release assets
+        id: linux_pack
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPIMAGE_UPDATE_INFO: "gh-releases-zsync|andyvandaric|MuseLink-Turbo|latest|MuseLink-*-x86_64.AppImage.zsync"
+        run: |
+          set -euo pipefail
+          version="${{ inputs.version }}"
+          out_dir="${RUNNER_TEMP}/muselink-linux-${version}"
+          mkdir -p "$out_dir"
+          appimage=$(find muse-connector/src-tauri/target/release/bundle/appimage -maxdepth 1 -type f -name '*.AppImage' | head -n 1)
+          deb=$(find muse-connector/src-tauri/target/release/bundle/deb -maxdepth 1 -type f -name '*.deb' | head -n 1)
+          if [ -z "$appimage" ] || [ ! -f "${appimage}.sig" ]; then
+            echo "Missing Linux AppImage or its .sig updater signature." >&2
+            exit 1
+          fi
+          if [ -z "$deb" ]; then
+            echo "Missing Linux .deb package." >&2
+            exit 1
+          fi
+          final_appimage="${out_dir}/MuseLink-${version}-x86_64.AppImage"
+          final_sig="${final_appimage}.sig"
+          final_zsync="${final_appimage}.zsync"
+          cp "$appimage" "$final_appimage"
+          cp "${appimage}.sig" "$final_sig"
+          patched=$(python3 - "$final_appimage" "$APPIMAGE_UPDATE_INFO" <<'PY'
+          import struct, sys
+          path, info = sys.argv[1], sys.argv[2]
+          payload = info.encode("utf-8") + b"\x00"
+          with open(path, "r+b") as f:
+              hdr = f.read(64)
+              if hdr[:4] != b"\x7fELF" or hdr[4] != 2 or hdr[5] != 1:
+                  raise SystemExit("Unsupported ELF format for AppImage")
+              e_shoff = struct.unpack_from("<Q", hdr, 40)[0]
+              e_shentsize, e_shnum, e_shstrndx = struct.unpack_from("<HHH", hdr, 58)
+              f.seek(e_shoff)
+              sections = [struct.unpack("<IIQQQQIIQQ", f.read(e_shentsize)) for _ in range(e_shnum)]
+              shstr_off, shstr_size = sections[e_shstrndx][4], sections[e_shstrndx][5]
+              f.seek(shstr_off)
+              shstrtab = f.read(shstr_size)
+              target = None
+              for sec in sections:
+                  name_off = sec[0]
+                  end = shstrtab.find(b"\x00", name_off)
+                  if shstrtab[name_off:end] == b".upd_info":
+                      target = (sec[4], sec[5])
+                      break
+              if target is None:
+                  raise SystemExit("Missing .upd_info section in AppImage runtime")
+              off, size = target
+              if len(payload) > size:
+                  raise SystemExit(f"Update info ({len(payload)} bytes) exceeds .upd_info section ({size} bytes)")
+              f.seek(off)
+              current = f.read(size).split(b"\x00", 1)[0].decode("utf-8", errors="replace")
+              if current == info:
+                  print("0")
+              else:
+                  f.seek(off)
+                  f.write(payload + b"\x00" * (size - len(payload)))
+                  print("1")
+          PY
+          )
+          readelf -p .upd_info "$final_appimage" | grep -F "$APPIMAGE_UPDATE_INFO"
+          if [ "$patched" = "1" ]; then
+            echo "Embedded .upd_info in-place; re-signing AppImage for Tauri updater..."
+            rm -f "$final_sig"
+            pnpm -C muse-connector tauri signer sign "$final_appimage"
+          fi
+          if [ ! -s "$final_sig" ]; then
+            echo "Missing or empty AppImage .sig after embedding update info." >&2
+            exit 1
+          fi
+          (cd "$out_dir" && zsyncmake -u "MuseLink-${version}-x86_64.AppImage" -o "$final_zsync" "MuseLink-${version}-x86_64.AppImage")
+          grep -F "Filename: MuseLink-${version}-x86_64.AppImage" "$final_zsync"
+          cp "$deb" "${out_dir}/MuseLink-${version}-linux-x64.deb"
+          echo "out_dir=${out_dir}" >> "$GITHUB_OUTPUT"
+          ls -lh "$out_dir"
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-assets
+          path: ${{ steps.linux_pack.outputs.out_dir }}/*
+          if-no-files-found: error
+      - name: Attest Linux artifacts
+        uses: actions/attest@v4
+        with:
+          subject-path: ${{ steps.linux_pack.outputs.out_dir }}/*
 
-      - name: Build AppImage and deb (updater artifacts off)
-        run: pnpm -C muse-connector tauri build --bundles appimage,deb --ci --config '{"bundle":{"createUpdaterArtifacts":false}}'
-
-      - name: Package release assets (table naming)
+  build-macos:
+    name: macOS assets (dmg, app.zip)
+    needs: source
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      SOURCE_COMMIT: ${{ needs.source.outputs.commit }}
+    steps:
+      - name: Check out pinned source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.source.outputs.commit }}
+      - name: Verify checked-out source
+        run: test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
+      - name: Add macOS Rust targets
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.7.0
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: muse-connector/pnpm-lock.yaml
+      - name: Set up Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: muse-connector/src-tauri
+      - name: Install frontend dependencies
+        run: pnpm -C muse-connector install --frozen-lockfile
+      - name: Build frontend
+        run: pnpm -C muse-connector build
+      - name: Build macOS universal app
+        run: pnpm -C muse-connector tauri build --target universal-apple-darwin --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}' --ci
+      - name: Package macOS Universal dmg and portable app.zip
+        id: macos_pack
         shell: bash
         run: |
           set -euo pipefail
-          bdir=muse-connector/src-tauri/target/release/bundle
-          outdir="$RUNNER_TEMP/fork-release-assets"
-          mkdir -p "$outdir"
-          appimage=$(find "$bdir/appimage" -maxdepth 1 -name '*.AppImage' | head -n 1)
-          cp "$appimage" "$outdir/MuseLink-0.5.1-x86_64.AppImage"
-          deb=$(find "$bdir/deb" -maxdepth 1 -name '*.deb' | head -n 1)
-          cp "$deb" "$outdir/MuseLink-0.5.1-linux-x64.deb"
-          ls -la "$outdir"
-          echo "ASSET_DIR=$outdir" >> "$GITHUB_ENV"
-
-      - name: Upload Linux assets
+          version="${{ inputs.version }}"
+          out_dir="${RUNNER_TEMP}/muselink-macos-${version}"
+          dmg_stage="${RUNNER_TEMP}/muselink-macos-dmg-stage-${version}"
+          rm -rf "$out_dir" "$dmg_stage"
+          mkdir -p "$out_dir" "$dmg_stage"
+          app_bundle=$(find muse-connector/src-tauri/target/universal-apple-darwin/release/bundle/macos -maxdepth 1 -type d -name '*.app' | head -n 1)
+          if [ -z "$app_bundle" ] || [ ! -d "$app_bundle" ]; then
+            echo "Missing macOS .app bundle." >&2
+            exit 1
+          fi
+          ditto "$app_bundle" "${dmg_stage}/MuseLink.app"
+          codesign --force --deep --sign - "${dmg_stage}/MuseLink.app"
+          ditto -c -k --sequesterRsrc --keepParent "${dmg_stage}/MuseLink.app" "${out_dir}/MuseLink-${version}-macos-universal.app.zip"
+          ln -s /Applications "${dmg_stage}/Applications"
+          hdiutil create -volname "MuseLink" -srcfolder "$dmg_stage" -ov -format UDZO "${out_dir}/MuseLink-${version}-macos-universal.dmg"
+          echo "out_dir=${out_dir}" >> "$GITHUB_OUTPUT"
+          ls -lh "$out_dir"
+      - name: Upload macOS artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: muse-connector-linux-x64-${{ env.SOURCE_COMMIT }}
-          path: ${{ env.ASSET_DIR }}/*
+          name: macos-assets
+          path: ${{ steps.macos_pack.outputs.out_dir }}/*
+          if-no-files-found: error
+      - name: Attest macOS artifacts
+        uses: actions/attest@v4
+        with:
+          subject-path: ${{ steps.macos_pack.outputs.out_dir }}/*
+
+  assemble:
+    name: Assemble manifest (latest.json + SHA256SUMS)
+    needs: [source, build-windows, build-linux, build-macos]
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out pinned source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.source.outputs.commit }}
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-assets
+          path: ${{ runner.temp }}/release-inputs/win
+      - name: Download Linux artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-assets
+          path: ${{ runner.temp }}/release-inputs/linux
+      - name: Download macOS artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: macos-assets
+          path: ${{ runner.temp }}/release-inputs/macos
+      - name: Generate updater manifest and SHA256SUMS
+        shell: pwsh
+        run: |
+          $tag = "${{ inputs.release_tag }}"
+          $version = "${{ inputs.version }}"
+          $winDir = Join-Path $env:RUNNER_TEMP "release-inputs/win"
+          $linuxDir = Join-Path $env:RUNNER_TEMP "release-inputs/linux"
+          $macosDir = Join-Path $env:RUNNER_TEMP "release-inputs/macos"
+          $assetsDir = Join-Path $env:RUNNER_TEMP "release-final-$version"
+          & ./muse-connector/scripts/generate-updater-manifest.ps1 `
+            -Tag $tag `
+            -InstallerPath (Join-Path $winDir "MuseLink-$version-windows-x64-setup.exe") `
+            -SignaturePath (Join-Path $winDir "MuseLink-$version-windows-x64-setup.exe.sig") `
+            -PortableZipPath (Join-Path $winDir "MuseLink-$version-windows-x64-portable.zip") `
+            -LinuxAppImagePath (Join-Path $linuxDir "MuseLink-$version-x86_64.AppImage") `
+            -LinuxSignaturePath (Join-Path $linuxDir "MuseLink-$version-x86_64.AppImage.sig") `
+            -LinuxZsyncPath (Join-Path $linuxDir "MuseLink-$version-x86_64.AppImage.zsync") `
+            -LinuxDebPath (Join-Path $linuxDir "MuseLink-$version-linux-x64.deb") `
+            -MacosDmgPath (Join-Path $macosDir "MuseLink-$version-macos-universal.dmg") `
+            -MacosZipPath (Join-Path $macosDir "MuseLink-$version-macos-universal.app.zip") `
+            -OutputDirectory $assetsDir
+          Copy-Item (Join-Path $winDir "muse-connector.exe") (Join-Path $assetsDir "muse-connector.exe")
+          $exeHash = (Get-FileHash -LiteralPath (Join-Path $assetsDir "muse-connector.exe") -Algorithm SHA256).Hash.ToLower()
+          Add-Content -LiteralPath (Join-Path $assetsDir "SHA256SUMS.txt") -Value "$exeHash  muse-connector.exe" -Encoding utf8
+          Get-ChildItem -LiteralPath $assetsDir -File | ForEach-Object { Write-Host ("- {0} ({1} bytes)" -f $_.Name, $_.Length) }
+          "assets_dir=$assetsDir" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+        id: assemble
+      - name: Upload final release set
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-final-${{ needs.source.outputs.commit }}
+          path: ${{ steps.assemble.outputs.assets_dir }}/*
           if-no-files-found: error
