@@ -122,6 +122,9 @@
 
 ## ダウンロードとインストール
 
+**本フォーク：** Turbo フォークのビルド（Windows x64、未署名ポータブル exe）は本フォークの[リリースページ](https://github.com/andyvandaric/MuseLink-Turbo/releases)で公開されています。最新のフォーク版をダウンロードし、`muse-connector.exe` を実行して、リリース説明のインストール手順に従ってください。バイナリはコード署名されていないため、初回実行時に Windows SmartScreen の警告が表示されます。Turbo を使うには、アプリでトークンを選択し、実行モードを設定して、そのトークンの Turbo を有効にします（上記「本フォークで追加された機能」参照）。下表の上流ビルドには本フォークの機能は含まれません。
+
+
 [GitHub Releases](https://github.com/Aenvo/MuseLink/releases/latest) から Windows x64、Linux x64、または macOS Universal（Apple Silicon・Intel 両対応）ビルドを選択してください（Windows 版には WebView2 が必要です）。
 
 | 配布形式 | ダウンロードと起動 |

@@ -148,6 +148,9 @@ All screenshots above are captured from MuseLink `v0.5.0` using synthetic demo d
 
 ## Download and install
 
+**This fork:** the Turbo fork build (Windows x64, unsigned portable exe) is published on [this fork's releases page](https://github.com/andyvandaric/MuseLink-Turbo/releases). Download the latest fork release, run `muse-connector.exe`, and follow the install notes in the release description — the binary is not code-signed, so Windows SmartScreen will warn on first run. To use Turbo, select a token in the app, set its exec mode, and enable Turbo for that token (see "Features added by this fork" above). The upstream builds in the table below do not include this fork's features.
+
+
 Choose a Windows x64, Linux x64, or macOS Universal (Apple Silicon & Intel) build from [GitHub Releases](https://github.com/Aenvo/MuseLink/releases/latest) (Windows builds require WebView2).
 
 | Build | Download and launch |
