@@ -25,7 +25,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">简体中文</a> · <a href="README.en.md">English</a> · <a href="README.ja.md">日本語</a> · <strong>한국어</strong> ·
+  <a href="README.zh-CN.md">简体中文</a> · <a href="README.md">English</a> · <a href="README.ja.md">日本語</a> · <strong>한국어</strong> ·
   <a href="https://github.com/Aenvo/MuseLink/releases/latest">최신 버전 다운로드</a> ·
   <a href="#빠른-시작">빠른 시작</a> · <a href="#소스에서-빌드">소스에서 빌드</a> ·
   <a href="CHANGELOG.ko.md">변경 로그</a>
