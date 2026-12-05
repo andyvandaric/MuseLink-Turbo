@@ -1,13 +1,16 @@
 name: Fork release build (final form)
 
 # Purpose-built release lane for the MuseLink-Turbo fork, final form
-# (PM2-036): full Tauri bundles per OS mirroring upstream v0.5.2's asset
-# types, signed with the FORK's own Tauri updater key (repo secrets
-# TAURI_SIGNING_PRIVATE_KEY / TAURI_SIGNING_PRIVATE_KEY_PASSWORD), and an
-# assemble job that generates latest.json + SHA256SUMS.txt with upstream's
-# own generate-updater-manifest.ps1. The assemble job only uploads the
-# finished set as a workflow artifact; publishing a Release stays a
-# separate, gated step.
+# (PM2-036, retagged PM2-050): full Tauri bundles per OS mirroring
+# upstream v0.5.2's asset types, signed with the FORK's own Tauri updater
+# key (repo secrets TAURI_SIGNING_PRIVATE_KEY /
+# TAURI_SIGNING_PRIVATE_KEY_PASSWORD), and an assemble job that generates
+# latest.json + SHA256SUMS.txt with the FORK's own
+# generate-fork-updater-manifest.ps1 (same output shape as upstream's
+# script, but accepting the fork tag v<version>-<suffix>; upstream's
+# exact-equality tag check cannot be satisfied by any fork tag — PM2-050).
+# The assemble job only uploads the finished set as a workflow artifact;
+# publishing a Release stays a separate, gated step (PM2-047).
 
 on:
   workflow_dispatch:
@@ -19,11 +22,11 @@ on:
       release_tag:
         description: 'Release tag the manifest URLs point at'
         required: false
-        default: 'v0.5.1-turbo.2'
+        default: 'v0.5.2-turbo.1'
       version:
         description: 'Product version used in asset names'
         required: false
-        default: '0.5.1'
+        default: '0.5.2'
 
 permissions:
   contents: read
@@ -351,7 +354,9 @@ jobs:
           $linuxDir = Join-Path $env:RUNNER_TEMP "release-inputs/linux"
           $macosDir = Join-Path $env:RUNNER_TEMP "release-inputs/macos"
           $assetsDir = Join-Path $env:RUNNER_TEMP "release-final-$version"
-          & ./muse-connector/scripts/generate-updater-manifest.ps1 `
+          & ./muse-connector/scripts/generate-fork-updater-manifest.ps1 `
+            -Tag $tag `
+            -Repository 'andyvandaric/MuseLink-Turbo' `
             -Tag $tag `
             -InstallerPath (Join-Path $winDir "MuseLink-$version-windows-x64-setup.exe") `
             -SignaturePath (Join-Path $winDir "MuseLink-$version-windows-x64-setup.exe.sig") `
