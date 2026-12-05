@@ -885,9 +885,16 @@ async fn run_update_check(
                 if let Ok(mut pending) = runtime.pending.lock() {
                     *pending = Some(update);
                 }
-                service
-                    .logs
-                    .runtime_entry("info", &format!("发现新版本 v{version}"));
+                service.logs.runtime_entry(
+                    "info",
+                    &crate::profile::msgf(
+                        "发现新版本 v{}",
+                        "Found a new version v{}",
+                        "Found a new version v{}",
+                        "Found a new version v{}",
+                        &[&version],
+                    ),
+                );
                 Ok(UpdateCheckResult {
                     configured: true,
                     available: true,
@@ -915,16 +922,27 @@ async fn run_update_check(
                     can_install_in_app: kind.can_install_in_app(),
                     install_kind: kind.as_str().into(),
                     releases_url: RELEASES_PAGE_URL.into(),
-                    message: Some("当前已是最新版本".into()),
+                    message: Some(crate::profile::msg(
+                        "当前已是最新版本",
+                        "You are on the latest version",
+                        "You are on the latest version",
+                        "You are on the latest version",
+                    )),
                 })
             }
             Err(UpdaterError::ReleaseNotFound) => {
                 if let Ok(mut pending) = runtime.pending.lock() {
                     *pending = None;
                 }
-                service
-                    .logs
-                    .runtime_entry("info", "更新源尚无可用更新清单，按已是最新版本处理");
+                service.logs.runtime_entry(
+                    "info",
+                    &crate::profile::msg(
+                        "更新源尚无可用更新清单，按已是最新版本处理",
+                        "The update source has no manifest yet; treating this as the latest version",
+                        "The update source has no manifest yet; treating this as the latest version",
+                        "The update source has no manifest yet; treating this as the latest version",
+                    ),
+                );
                 Ok(UpdateCheckResult {
                     configured: true,
                     available: false,
@@ -935,13 +953,25 @@ async fn run_update_check(
                     can_install_in_app: kind.can_install_in_app(),
                     install_kind: kind.as_str().into(),
                     releases_url: RELEASES_PAGE_URL.into(),
-                    message: Some("当前已是最新版本".into()),
+                    message: Some(crate::profile::msg(
+                        "当前已是最新版本",
+                        "You are on the latest version",
+                        "You are on the latest version",
+                        "You are on the latest version",
+                    )),
                 })
             }
             Err(error) => {
-                service
-                    .logs
-                    .runtime_entry("warn", &format!("更新检查失败：{error}"));
+                service.logs.runtime_entry(
+                    "warn",
+                    &crate::profile::msgf(
+                        "更新检查失败：{}",
+                        "Update check failed: {}",
+                        "Update check failed: {}",
+                        "Update check failed: {}",
+                        &[&error],
+                    ),
+                );
                 Err(check_error_message(&error))
             }
         }
