@@ -80,12 +80,14 @@ pub fn refresh(app: &AppHandle) {
     });
 }
 fn update_menu_label(language: Language, version: &str) -> String {
-    match language {
-        Language::Chinese => format!("发现新版本 v{version}"),
-        Language::English => format!("New version v{version}"),
-        Language::Japanese => format!("新しいバージョン v{version}"),
-        Language::Korean => format!("새 버전 v{version}"),
-    }
+    crate::profile::msgf_for(
+        language,
+        "发现新版本 v{}",
+        "New version v{}",
+        "新しいバージョン v{}",
+        "새 버전 v{}",
+        &[&version],
+    )
 }
 fn refresh_inner(app: &AppHandle) {
     let Some(state) = app.try_state::<Services>() else {

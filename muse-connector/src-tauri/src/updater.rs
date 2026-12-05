@@ -781,12 +781,14 @@ fn update_notification_copy(
     version: &str,
     can_install_in_app: bool,
 ) -> (String, String) {
-    let title = match language {
-        Language::Chinese => format!("Muse连接器发现新版本 v{version}"),
-        Language::English => format!("MuseLink v{version} available"),
-        Language::Japanese => format!("MuseLink 新バージョン v{version}"),
-        Language::Korean => format!("MuseLink 새 버전 v{version}"),
-    };
+    let title = crate::profile::msgf_for(
+        language,
+        "Muse连接器发现新版本 v{}",
+        "MuseLink v{} available",
+        "MuseLink 新バージョン v{}",
+        "MuseLink 새 버전 v{}",
+        &[&version],
+    );
     let body = if can_install_in_app {
         language.text(
             "点击托盘菜单或打开主窗口即可立即更新或查看更新详情。",

@@ -299,9 +299,21 @@ fn format_cli_timeout_error(args: &[&str], timeout: Duration) -> String {
     let subcommand = summarize_cli_subcommand(args);
     let secs = timeout.as_secs();
     if subcommand.is_empty() {
-        format!("命令超时（等待 {secs} 秒），子进程已取消")
+        crate::profile::msgf(
+            "命令超时（等待 {} 秒），子进程已取消",
+            "Command timed out (waited {} seconds); the child process was cancelled",
+            "Command timed out (waited {} seconds); the child process was cancelled",
+            "Command timed out (waited {} seconds); the child process was cancelled",
+            &[&secs],
+        )
     } else {
-        format!("命令超时（{subcommand}，等待 {secs} 秒），子进程已取消")
+        crate::profile::msgf(
+            "命令超时（{}，等待 {} 秒），子进程已取消",
+            "Command timed out ({}, waited {} seconds); the child process was cancelled",
+            "Command timed out ({}, waited {} seconds); the child process was cancelled",
+            "Command timed out ({}, waited {} seconds); the child process was cancelled",
+            &[&subcommand, &secs],
+        )
     }
 }
 
@@ -581,7 +593,16 @@ impl TunnelManager {
     async fn verify_tailscale_https_ready(&self) -> Result<(), String> {
         let exe = self.tailscale_exe_for_diagnostics().await;
         let raw = self.tailscale_cli(&["status", "--json"]).await?;
-        let node = parse_tailscale_json(exe.as_deref(), &raw, "节点状态解析失败")?;
+        let node = parse_tailscale_json(
+            exe.as_deref(),
+            &raw,
+            &crate::profile::msg(
+                "节点状态解析失败",
+                "Failed to parse the node status",
+                "Failed to parse the node status",
+                "Failed to parse the node status",
+            ),
+        )?;
         check_tailscale_https_ready(&node)
     }
     fn forget_owner(&self) -> Result<(), String> {
@@ -1094,7 +1115,12 @@ fn check_tailscale_https_ready(node: &Value) -> Result<(), String> {
     if let Some(state) = node.get("BackendState").and_then(Value::as_str)
         && state != "Running"
     {
-        return Err("Tailscale 尚未登录或未运行，请先在 Tailscale 客户端完成登录后重试".into());
+        return Err(crate::profile::msg(
+            "Tailscale 尚未登录或未运行，请先在 Tailscale 客户端完成登录后重试",
+            "Tailscale is not signed in or not running; sign in in the Tailscale client first, then retry",
+            "Tailscale is not signed in or not running; sign in in the Tailscale client first, then retry",
+            "Tailscale is not signed in or not running; sign in in the Tailscale client first, then retry",
+        ));
     }
     let has_cert_domain = node
         .get("CertDomains")
@@ -1105,10 +1131,12 @@ fn check_tailscale_https_ready(node: &Value) -> Result<(), String> {
                 .any(|entry| entry.as_str().is_some_and(|d| !d.trim().is_empty()))
         });
     if !has_cert_domain {
-        return Err(
-            "Tailnet 尚未启用 HTTPS Certificates，无法为 Serve/Funnel 签发证书；请先在 Tailscale 管理控制台 DNS 页面开启 HTTPS Certificates 后重试"
-                .into(),
-        );
+        return Err(crate::profile::msg(
+            "Tailnet 尚未启用 HTTPS Certificates，无法为 Serve/Funnel 签发证书；请先在 Tailscale 管理控制台 DNS 页面开启 HTTPS Certificates 后重试",
+            "HTTPS Certificates are not enabled for this tailnet, so no certificate can be issued for Serve/Funnel; enable HTTPS Certificates on the DNS page of the Tailscale admin console first, then retry",
+            "HTTPS Certificates are not enabled for this tailnet, so no certificate can be issued for Serve/Funnel; enable HTTPS Certificates on the DNS page of the Tailscale admin console first, then retry",
+            "HTTPS Certificates are not enabled for this tailnet, so no certificate can be issued for Serve/Funnel; enable HTTPS Certificates on the DNS page of the Tailscale admin console first, then retry",
+        ));
     }
     Ok(())
 }
@@ -1499,13 +1527,28 @@ fn ensure_exclusive_mapping_inner(
     depth: usize,
 ) -> Result<(), String> {
     if depth > 4 {
-        return Err("Tailscale 路由结构无效".into());
+        return Err(crate::profile::msg(
+            "Tailscale 路由结构无效",
+            "Invalid Tailscale routing structure",
+            "Invalid Tailscale routing structure",
+            "Invalid Tailscale routing structure",
+        ));
     }
     let object = cfg.as_object().ok_or_else(|| {
         if depth == 0 {
-            "Tailscale 返回了未知结构，未改变转发".to_string()
+            crate::profile::msg(
+                "Tailscale 返回了未知结构，未改变转发",
+                "Tailscale returned an unknown structure; forwarding was not changed",
+                "Tailscale returned an unknown structure; forwarding was not changed",
+                "Tailscale returned an unknown structure; forwarding was not changed",
+            )
         } else {
-            "Tailscale 路由结构无效".to_string()
+            crate::profile::msg(
+                "Tailscale 路由结构无效",
+                "Invalid Tailscale routing structure",
+                "Invalid Tailscale routing structure",
+                "Invalid Tailscale routing structure",
+            )
         }
     })?;
     if object
@@ -1514,9 +1557,12 @@ fn ensure_exclusive_mapping_inner(
     {
         let mut keys: Vec<&str> = object.keys().map(String::as_str).collect();
         keys.sort_unstable();
-        return Err(format!(
+        return Err(crate::profile::msgf(
             "Tailscale 配置结构未知（顶层键：{}），未改变转发",
-            keys.join(", ")
+            "Unknown Tailscale configuration structure (top-level keys: {}); forwarding was not changed",
+            "Unknown Tailscale configuration structure (top-level keys: {}); forwarding was not changed",
+            "Unknown Tailscale configuration structure (top-level keys: {}); forwarding was not changed",
+            &[&keys.join(", ")],
         ));
     }
     if ["Web", "TCP", "AllowFunnel", "Services", "Foreground"]
@@ -1527,13 +1573,23 @@ fn ensure_exclusive_mapping_inner(
                 .is_some_and(|v| !v.is_null() && !v.is_object())
         })
     {
-        return Err("Tailscale 路由结构无效".into());
+        return Err(crate::profile::msg(
+            "Tailscale 路由结构无效",
+            "Invalid Tailscale routing structure",
+            "Invalid Tailscale routing structure",
+            "Invalid Tailscale routing structure",
+        ));
     }
     if object
         .get("ETag")
         .is_some_and(|v| !v.is_null() && !v.is_string())
     {
-        return Err("Tailscale 路由结构无效".into());
+        return Err(crate::profile::msg(
+            "Tailscale 路由结构无效",
+            "Invalid Tailscale routing structure",
+            "Invalid Tailscale routing structure",
+            "Invalid Tailscale routing structure",
+        ));
     }
     if let Some(web) = cfg["Web"].as_object() {
         for (host, entry) in web {
