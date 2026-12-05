@@ -6,6 +6,51 @@
 
 > **About this project**: This repository is a **fork** of [MuseLink](https://github.com/Aenvo/MuseLink), maintained by [andyvandaric](https://github.com/andyvandaric) and developed further from it. The original project was created by Aenvo and is released under the MIT License; this fork is likewise provided under the MIT License — Copyright (c) 2026 Aenvo. The full license text is in `LICENSE` at the repository root.
 
+## Features added by this fork
+
+### Turbo mode (per token)
+A persistent, per-token grant that lets a token's jobs run **without
+per-job approval prompts**. The grant is stored on the device in its
+own store (`exec-turbo-grants.json`) and stays active across app
+restarts and connection pause/resume — pausing only clears the
+in-memory cache; only an explicit revoke ends the grant. While Turbo
+runs, the app banner, the File Access page, and the tray tooltip show
+its elapsed time and how many commands it has approved, every
+Turbo-approved command is audit-tagged `turbo:<grant_id>`, and Turbo
+can be switched off in one click, optionally aborting running
+commands. Turbo shares the approval decision point with timed grants
+and supersedes them for that token.
+
+### Exec mode (per token, independent of Turbo)
+Every token carries an execution mode: **Sandboxed** (jobs always run
+in the restricted sandbox) or **Full access** (jobs always run
+unsandboxed). The mode governs the sandbox only; Turbo governs
+approval only — all four combinations work independently, and records
+attribute the approval source and the sandbox state separately. Each
+token row in the UI shows a mode chip (Sandboxed / Full access · No
+sandbox) and can switch mode inline; switching to Full access asks for
+confirmation.
+
+### Preprod profile
+The app can run as a separate **preprod profile** alongside a
+production install — its own run home and single-instance key, sharing
+the production code path with real local roots (no development
+fixtures), so a test instance never collides with the live one.
+
+### Automatic port relocation
+If the funnel port the app aims for is taken, it climbs a candidate
+ladder and stays reachable; the winning **effective port is persisted**
+back into the app state, so the next launch starts on the right port.
+
+### Hashed multi-token store
+Agent tokens are stored hashed, several side by side. A legacy single
+token is migrated automatically on first launch — existing connections
+keep working with no reconfiguration.
+
+### GUI language purity
+English mode ships with no hard-coded Chinese strings, guarded by a
+build-wired purity check; a swapped English/Korean value pair is
+fixed.
 <p align="center">
   Remotely connect Muse to your Windows, Linux, and macOS computers from anywhere: choose Tailnet-only private or encrypted public HTTPS endpoints, target devices by name, scope multiple Muses with per-token operations and folder trees, safely search, read, and write files via OS-verified handles, and optionally run Windows commands inside a write-restricted sandbox with an out-of-band cross-device approval console, independent PIN, and memory-only timed auto-approve.
 </p>
@@ -222,6 +267,11 @@ The app bundle is written to `muse-connector/src-tauri/target/release/bundle/mac
 
 This project links to and recognizes the [LINUX DO](https://linux.do/) community, where it is shared and discussed. Public bug reports, compatibility feedback, and feature suggestions are welcome through GitHub Issues.
 
-## License and acknowledgments
+## Using MuseLink with ACS
+
+MuseLink is the connector layer used by **ACS (Agentic Config Suites)**
+to give AI agents a controlled, auditable path to your own machines.
+If you run agent teams on top of MuseLink, see ACS:
+**https://uikode.com/acs**## License and acknowledgments
 
 MuseLink is open-sourced under the [MIT License](./LICENSE). The legacy file API is based on the [muse-file-bridge](https://github.com/TTNAN/muse-file-bridge) v0.3 protocol. See [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) for third-party licenses and bundled binary notices.

@@ -6,6 +6,43 @@
 
 > **关于本项目 / About**：本仓库是 [MuseLink](https://github.com/Aenvo/MuseLink) 的一个分支（fork），由 [andyvandaric](https://github.com/andyvandaric) 维护，并在此基础上继续开发。原项目由 Aenvo 创建，采用 MIT 许可证发布；本分支同样遵循 MIT 许可证——Copyright (c) 2026 Aenvo，完整许可证文本见仓库根目录 `LICENSE`。
 
+## 本分支新增功能
+
+### Turbo 模式（按令牌）
+一种按令牌授予的持久授权，使该令牌的任务**无需逐次审批提示**即可
+运行。授权保存在本机自己的存储中（`exec-turbo-grants.json`），在
+应用重启和连接暂停/恢复后仍然有效——暂停只清除内存缓存，只有显式
+撤销才会结束授权。Turbo 运行期间，应用横幅、“文件访问”页面和托盘
+提示会显示其已运行时长和已批准的命令数量，每条由 Turbo 批准的命令
+都会在审计中标记为 `turbo:<grant_id>`，并且可以一键关闭 Turbo，
+还可以选择中止正在运行的命令。Turbo 与限时授权共用同一审批判定点，
+并对该令牌取而代之。
+
+### 执行模式（按令牌，与 Turbo 相互独立）
+每个令牌都带有执行模式：**Sandboxed**（任务始终在受限沙箱中运行）
+或 **Full access**（任务始终无沙箱运行）。模式只控制沙箱，Turbo
+只控制审批——四种组合相互独立地工作，记录会分别注明审批来源和
+沙箱状态。界面中每个令牌行都显示模式徽章（Sandboxed /
+Full access · No sandbox），并可直接在行内切换模式；切换到
+Full access 时会要求确认。
+
+### Preprod 预发布配置
+应用可以作为独立的 **preprod 配置**与生产安装并行运行——拥有自己
+的运行目录和单实例键，共享生产代码路径并使用真实的本地根目录
+（不含开发用虚拟盘），因此测试实例不会与正式实例冲突。
+
+### 端口自动重定位
+如果应用目标的隧道端口已被占用，它会沿候选阶梯自动切换并保持
+可达；获胜的**有效端口会被持久化**回应用状态，下次启动即从正确
+的端口开始。
+
+### 哈希多令牌存储
+代理令牌以哈希形式存储，可多个并存。旧版单令牌会在首次启动时
+自动迁移——现有连接无需重新配置即可继续工作。
+
+### 界面语言纯净度
+英文模式不含任何硬编码的中文字符串，并由构建时接入的纯净度检查
+守护；一处英/韩取值互换的问题已修复。
 <p align="center">
   让 Muse 跨网络远程连接你的多台 Windows、Linux 与 macOS 电脑：按暴露面选择 Tailnet 内网或加密公网入口，按设备精准点名、支持多 Muse 独立分权与树形目录限制，在内核句柄校验下安全检索与读写授权文件，并按需在 Windows 写受限沙箱、带外隔离的跨设备远程审批台（独立 PIN）与分档限时免审批下安全执行项目命令。
 </p>
@@ -222,6 +259,11 @@ pnpm -C muse-connector tauri build --bundles app --config '{"bundle":{"createUpd
 
 本项目链接认可 [LINUX DO](https://linux.do/) 社区，并在社区分享与交流。欢迎通过 GitHub Issues 提交可公开的问题、兼容性反馈和功能建议。
 
-## 许可证与致谢
+## 在 ACS 中使用 MuseLink
+
+MuseLink 是 **ACS（Agentic Config Suites）** 所使用的连接层，
+为 AI 代理提供一条受控、可审计的通往你自己机器的路径。
+如需在 MuseLink 之上运行代理团队，请参阅 ACS：
+**https://uikode.com/acs**## 许可证与致谢
 
 本项目采用 [MIT License](./LICENSE) 开源。旧版文件接口基于 [muse-file-bridge](https://github.com/TTNAN/muse-file-bridge) v0.3 协议；第三方许可与随包组件声明见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
