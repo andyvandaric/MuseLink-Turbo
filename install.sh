@@ -21,7 +21,7 @@ esac
 
 echo 'Fetching SHA256SUMS.txt ...'
 curl -fsSL "$BASE/SHA256SUMS.txt" -o "$TMP/SHA256SUMS.txt"
-LINE="$(grep -F "$PATTERN" "$TMP/SHA256SUMS.txt" | head -n 1 || true)"
+LINE="$(grep -F -e "$PATTERN" "$TMP/SHA256SUMS.txt" | head -n 1 || true)"
 if [ -z "$LINE" ]; then echo "SHA256SUMS.txt has no asset matching $PATTERN."; exit 1; fi
 EXPECTED="$(printf '%s' "$LINE" | awk '{print $1}')"
 ASSET="$(printf '%s' "$LINE" | awk '{print $2}')"
