@@ -91,7 +91,7 @@ The setup guide in the lower-right corner walks you through granting file access
       <sub>Connection mode · Tailnet-only Serve / Funnel</sub>
     </td>
     <td width="33%" align="center">
-      <a href="assets/readme/en/file-access.png"><img src="assets/readme/en/file-access.png" alt="File Access command authorization showing the Turbo Mode panel on and the per-token Full access mode panel"></a><br>
+      <a href="assets/readme/en/file-access.png"><img src="assets/readme/en/file-access.png" alt="File Access tab showing selected-folders versus full local-drives file management with the drive picker open, plus the execution panel with Sandbox by default and Turbo Mode active"></a><br>
       <sub>Cross-device setup · Routing, PIN &amp; paired devices</sub>
     </td>
     <td width="33%" align="center">
