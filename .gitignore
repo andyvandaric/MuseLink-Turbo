@@ -34,3 +34,15 @@ config.json
 desktop-state.json
 access-policy.json
 search-index*
+
+# --- Desk scratch (PM2-026) ---
+# Local helper scripts and working notes from release work; never committed.
+/*.sh
+/*.ps1
+/*.pl
+/*.txt
+/*.py
+/prbody.md
+/up-*.md
+/notesheader.md
+/fork-release-build-*.yml
