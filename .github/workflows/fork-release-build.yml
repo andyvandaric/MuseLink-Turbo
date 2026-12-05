@@ -369,7 +369,7 @@ jobs:
             -OutputDirectory $assetsDir
           Copy-Item (Join-Path $winDir "muse-connector.exe") (Join-Path $assetsDir "muse-connector.exe")
           $exeHash = (Get-FileHash -LiteralPath (Join-Path $assetsDir "muse-connector.exe") -Algorithm SHA256).Hash.ToLower()
-          Add-Content -LiteralPath (Join-Path $assetsDir "SHA256SUMS.txt") -Value "$exeHash  muse-connector.exe" -Encoding utf8
+          [System.IO.File]::AppendAllText((Join-Path $assetsDir "SHA256SUMS.txt"), "$exeHash  muse-connector.exe`n")
           Get-ChildItem -LiteralPath $assetsDir -File | ForEach-Object { Write-Host ("- {0} ({1} bytes)" -f $_.Name, $_.Length) }
           "assets_dir=$assetsDir" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
         id: assemble
