@@ -2226,6 +2226,7 @@ exec /bin/sleep 15
 
     #[tokio::test]
     async fn tailscale_https_preflight_requires_running_backend_and_cert_domains() {
+        crate::profile::set_current_language(crate::profile::Language::Chinese);
         assert!(
             check_tailscale_https_ready(&json!({
                 "BackendState": "NeedsLogin",
