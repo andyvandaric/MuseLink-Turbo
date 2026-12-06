@@ -2,7 +2,7 @@
 param(
     [string]$Tag,
     [string]$OutputPath,
-    [string]$Repository = 'Aenvo/MuseLink',
+    [string]$Repository = 'andyvandaric/MuseLink-Turbo',
     [string]$GeneratedNotesPath,
     [string]$PreviousTag,
     [switch]$FetchGitHubNotes,

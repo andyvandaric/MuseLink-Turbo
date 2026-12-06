@@ -4,9 +4,9 @@ This project uses [SignPath](https://signpath.io) to sign its Windows release ar
 
 ## Roles
 
-- **Author / committer**: Aenvo (project maintainer) writes and commits the code.
-- **Reviewer**: Aenvo reviews all changes merged into `main`. External contributions arrive as pull requests and are reviewed by the maintainer before merging; changes affecting security-sensitive code paths (file access scoping, token handling, command execution, approvals) receive an additional review pass before release.
-- **Approver**: Aenvo approves each release and each signing request. No release is signed without the maintainer's explicit approval.
+- **Author / committer**: andyvandaric (MuseLink-Turbo maintainer) writes and commits the code.
+- **Reviewer**: andyvandaric reviews all changes merged into `main`. External contributions arrive as pull requests and are reviewed by the maintainer before merging; changes affecting security-sensitive code paths (file access scoping, token handling, command execution, approvals) receive an additional review pass before release.
+- **Approver**: andyvandaric approves each release and each signing request. No release is signed without the maintainer's explicit approval.
 
 ## What gets signed
 

@@ -37,6 +37,14 @@ export default function About({
     }
   };
 
+  const openAcs = async () => {
+    try {
+      await openUrl("https://uikode.com/acs");
+    } catch {
+      onError(t("无法打开外部链接，请稍后重试。"));
+    }
+  };
+
   const openMaintainer = async () => {
     try {
       await openUrl(maintainerUrl);
@@ -70,7 +78,7 @@ export default function About({
           <div className="flex min-w-0 items-center gap-3">
             <img src={appIcon} alt="" width={48} height={48} className="size-12 shrink-0" />
             <div className="min-w-0">
-              <CardTitle id="about-title">{t("Muse连接器")}</CardTitle>
+              <CardTitle id="about-title">MuseLink Turbo</CardTitle>
               <CardDescription>{t("版本 v{0}", version)}</CardDescription>
             </div>
           </div>
@@ -153,6 +161,25 @@ export default function About({
           </>
         ) : null}
       </CardHeader>
+
+      <Separator />
+      <div className="flex flex-col items-start gap-2 px-6 py-4">
+        <p className="text-sm leading-[22px] text-foreground">
+          {t("MuseLink Turbo 是连接器。ACS（Agentic Config Suites）是围绕它构建的托管式多智能体系统：为你配置好带角色、记忆与工作流的 AI 智能体团队。每位 ACS 购买者都可获得托管式配置和 ACS 团队的 WhatsApp 支持。")}
+        </p>
+        <a
+          href="https://uikode.com/acs"
+          target="_blank"
+          rel="noreferrer"
+          className="cursor-pointer text-link-accent underline underline-offset-2 transition-opacity hover:opacity-85"
+          onClick={(event) => {
+            event.preventDefault();
+            void openAcs();
+          }}
+        >
+          {t("了解更多")}
+        </a>
+      </div>
 
       <Separator />
       <CardFooter className="bg-muted px-6 py-4">

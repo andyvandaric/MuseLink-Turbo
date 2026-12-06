@@ -11,7 +11,7 @@ param(
     [string]$LinuxDebPath,
     [string]$MacosDmgPath,
     [string]$MacosZipPath,
-    [string]$Repository = 'Aenvo/MuseLink',
+    [string]$Repository = 'andyvandaric/MuseLink-Turbo',
     # 可选覆盖下载基址（例如第二阶段接入 Cloudflare R2 自定义域名镜像时传入）。
     [string]$BaseDownloadUrl
 )

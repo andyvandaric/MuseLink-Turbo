@@ -1271,7 +1271,7 @@ mod tests {
             "version": "v0.2.2",
             "platforms": {
                 "windows-x86_64": {
-                    "url": "https://github.com/Aenvo/MuseLink/releases/download/v0.2.2/MuseLink-0.2.2-windows-x64-setup.exe",
+                    "url": "https://github.com/andyvandaric/MuseLink-Turbo/releases/download/v0.2.2/MuseLink-0.2.2-windows-x64-setup.exe",
                     "signature": "disposable-invalid-signature"
                 }
             }

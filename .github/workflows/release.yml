@@ -350,7 +350,7 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          UPDATE_INFORMATION: "gh-releases-zsync|Aenvo|MuseLink|latest|MuseLink-*-x86_64.AppImage.zsync"
+          UPDATE_INFORMATION: "gh-releases-zsync|andyvandaric|MuseLink-Turbo|latest|MuseLink-*-x86_64.AppImage.zsync"
         run: pnpm -C muse-connector tauri build --bundles appimage,deb --ci
 
       - name: Stage Linux release assets
@@ -359,7 +359,7 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          APPIMAGE_UPDATE_INFO: "gh-releases-zsync|Aenvo|MuseLink|latest|MuseLink-*-x86_64.AppImage.zsync"
+          APPIMAGE_UPDATE_INFO: "gh-releases-zsync|andyvandaric|MuseLink-Turbo|latest|MuseLink-*-x86_64.AppImage.zsync"
         run: |
           set -euo pipefail
           version="${{ needs.source.outputs.version }}"

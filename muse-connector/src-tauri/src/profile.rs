@@ -134,7 +134,12 @@ impl Language {
     }
 
     pub fn product_name(self) -> &'static str {
-        self.text("Muse连接器", "MuseLink", "MuseLink", "MuseLink")
+        self.text(
+            "MuseLink Turbo",
+            "MuseLink Turbo",
+            "MuseLink Turbo",
+            "MuseLink Turbo",
+        )
     }
 
     pub fn code(self) -> &'static str {
@@ -984,7 +989,7 @@ mod tests {
         assert_eq!(profile.default_port(), 18796);
         assert_eq!(
             profile.window_title(Language::English),
-            "MuseLink \u{00b7} Pre-production"
+            "MuseLink Turbo \u{00b7} Pre-production"
         );
         // Tunnel/public-verification commands stay available (require_production),
         // while production-installation actions are blocked (require_production_only).
@@ -1037,7 +1042,7 @@ mod tests {
         assert!(reopened.start_minimized);
         assert_eq!(
             profile.window_title(reopened.language),
-            "MuseLink · Development"
+            "MuseLink Turbo · Development"
         );
         state.language = Language::Chinese;
         profile.save_desktop(&state).unwrap();
@@ -1045,7 +1050,7 @@ mod tests {
         assert_eq!(reopened_zh.language, Language::Chinese);
         assert_eq!(
             profile.window_title(reopened_zh.language),
-            "Muse连接器 · 开发隔离"
+            "MuseLink Turbo · 开发隔离"
         );
         state.language = Language::Japanese;
         profile.save_desktop(&state).unwrap();
@@ -1053,7 +1058,7 @@ mod tests {
         assert_eq!(reopened_ja.language, Language::Japanese);
         assert_eq!(
             profile.window_title(reopened_ja.language),
-            "MuseLink · 開発モード"
+            "MuseLink Turbo · 開発モード"
         );
         state.language = Language::Korean;
         profile.save_desktop(&state).unwrap();
@@ -1061,7 +1066,7 @@ mod tests {
         assert_eq!(reopened_ko.language, Language::Korean);
         assert_eq!(
             profile.window_title(reopened_ko.language),
-            "MuseLink · 개발 모드"
+            "MuseLink Turbo · 개발 모드"
         );
         assert!(!DesktopState::default().start_minimized);
         assert!(DesktopState::default().close_to_tray);
