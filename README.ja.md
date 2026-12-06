@@ -299,3 +299,5 @@ MuseLink-Turbo はコネクタです。**ACS（Agentic Config Suites）** は、
 本プロジェクトは [MIT License](./LICENSE) のもとでオープンソース公開されています。旧ファイル API は [muse-file-bridge](https://github.com/TTNAN/muse-file-bridge) v0.3 プロトコルに基づいています。サードパーティ製コンポーネントとライセンス表示については [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) をご覧ください。
 
 本フォークは Aenvo の [MuseLink](https://github.com/Aenvo/MuseLink)（MIT ライセンス、Copyright (c) 2026 Aenvo）に基づいています。
+
+MuseLink-Turbo modifications and additions: Copyright (c) 2026 andyvandaric, released under the MIT License.

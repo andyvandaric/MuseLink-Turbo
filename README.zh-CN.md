@@ -320,3 +320,5 @@ MuseLink-Turbo 是连接层。**ACS（Agentic Config Suites）** 是围绕它构
 本项目采用 [MIT License](./LICENSE) 开源。旧版文件接口基于 [muse-file-bridge](https://github.com/TTNAN/muse-file-bridge) v0.3 协议；第三方许可与随包组件声明见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
 
 本分支基于 Aenvo 的 [MuseLink](https://github.com/Aenvo/MuseLink)（MIT 许可证，Copyright (c) 2026 Aenvo）。
+
+MuseLink-Turbo modifications and additions: Copyright (c) 2026 andyvandaric, released under the MIT License.
