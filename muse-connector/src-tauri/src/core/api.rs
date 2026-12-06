@@ -1032,21 +1032,6 @@ async fn agent_logs(State(state): State<ApiState>, request: Request) -> Response
         let Some(principal) = state.agent_principal(auth_header(&parts)) else {
             return unauthorized_response(&state, &parts);
         };
-        if !principal.allows_logs() {
-            return respond(
-                &state,
-                &parts,
-                403,
-                json!({
-                    "error": "logs_disabled",
-                    "message": "diagnostic logs are disabled for this token",
-                }),
-                true,
-                None,
-                None,
-                None,
-            );
-        }
         let q = query_map(parts.uri.query());
         let kind = match q.get("kind").map(String::as_str) {
             None | Some("all") => AgentLogKind::All,
@@ -1291,7 +1276,7 @@ async fn agent_roots(State(state): State<ApiState>, request: Request) -> Respons
         };
         Some(json!({
             "exec": exec.as_ref().is_some_and(|e| e.available_for(principal)),
-            "logs": principal.allows_logs(),
+            "logs": true,
             "version": "1",
             "roots": {
                 "search": aliases(Operation::Search),
@@ -4738,7 +4723,6 @@ mod tests {
                         read: true,
                         write: false,
                         exec: false,
-                        logs: false,
                     },
                     exec_mode: crate::core::agent_tokens::ExecMode::Sandboxed,
                     roots: Some(["work".into()].into()),
@@ -5167,10 +5151,8 @@ mod tests {
                 },
             )
             .unwrap();
-        assert!(!tok_default.token.scopes.logs);
-        assert!(!tok_default.token.effective_logs);
 
-        // Token A: logs=true
+        // Token A: read-only scopes (diagnostic logs are built-in for every active token)
         let tok_a = access
             .create_agent_token(
                 AgentTokenDraft {
@@ -5180,7 +5162,6 @@ mod tests {
                         read: true,
                         write: false,
                         exec: false,
-                        logs: true,
                     },
                     roots: None,
                 },
@@ -5191,7 +5172,6 @@ mod tests {
                 },
             )
             .unwrap();
-        assert!(tok_a.token.effective_logs);
 
         // 1. Unauthenticated and health probe are rejected (401)
         assert_eq!(call(&e.app, "GET", "/agent/v1/logs", None, "").await.0, 401);
@@ -5203,8 +5183,8 @@ mod tests {
             401
         );
 
-        // 2. Token without logs scope gets 403 logs_disabled; /roots advertises logs=false
-        let (code, body, _) = call(
+        // 2. Active tokens can query their own isolated diagnostic logs by default; /roots advertises logs=true
+        let (code, _, _) = call(
             &e.app,
             "GET",
             "/agent/v1/logs",
@@ -5212,8 +5192,7 @@ mod tests {
             "",
         )
         .await;
-        assert_eq!(code, 403);
-        assert_eq!(body["error"], "logs_disabled");
+        assert_eq!(code, 200);
         let (_, roots_default, _) = call(
             &e.app,
             "GET",
@@ -5222,7 +5201,7 @@ mod tests {
             "",
         )
         .await;
-        assert_eq!(roots_default["logs"], false);
+        assert_eq!(roots_default["logs"], true);
         let (_, roots_a, _) = call(&e.app, "GET", "/agent/v1/roots", Some(&tok_a.secret), "").await;
         assert_eq!(roots_a["logs"], true);
 
