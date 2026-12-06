@@ -1025,7 +1025,6 @@ impl TunnelManager {
                     login_state: LoginState::Unknown,
                     auth_url: None,
                     funnel_auth_url: None,
-                    funnel_auth_url: None,
                     note: if ready {
                         msg_for(
                             lang,
@@ -1336,8 +1335,7 @@ async fn observe_tailscale_mode(
 fn extract_funnel_auth_url(text: &str) -> Option<String> {
     text.split_whitespace()
         .map(|token| {
-            token
-                .trim_matches(|c: char| matches!(c, '.' | ',' | ';' | ':' | ')' | ']' | '"' | '\''))
+            token.trim_matches(|c: char| matches!(c, '.' | ',' | ';' | ':' | ')' | ']' | '"' | '\''))
         })
         .find(|token| token.starts_with("https://") && token.contains("funnel"))
         .map(str::to_owned)
