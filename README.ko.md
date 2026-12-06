@@ -2,9 +2,43 @@
   <img src="assets/muselink-logo.png" alt="MuseLink 앱 아이콘" width="128">
 </p>
 
-<h1 align="center">MuseLink — Muse용 원격 및 멀티 디바이스 커넥터</h1>
+<h1 align="center">MuseLink-Turbo: Muse용 원격 및 멀티 디바이스 커넥터</h1>
 
-> **이 프로젝트에 대해**: 이 리포지토리는 [MuseLink](https://github.com/Aenvo/MuseLink)의 포크로, [andyvandaric](https://github.com/andyvandaric)이 유지보수하며 해당 프로젝트에서 파생되어 이를 기반으로 계속 개발되고 있습니다. 원 프로젝트는 Aenvo가 만들었으며 MIT 라이선스로 공개되어 있습니다. 이 포크 역시 MIT 라이선스로 제공됩니다 — Copyright (c) 2026 Aenvo. 라이선스 전문은 리포지토리 루트의 `LICENSE`에 있습니다.
+**MuseLink-Turbo**는 이 포크의 본거지입니다. 오래 실행되는 Muse 작업을 위해 독립적으로 유지되는 MuseLink로, [andyvandaric/MuseLink-Turbo](https://github.com/andyvandaric/MuseLink-Turbo)에서 공개 개발되며 빌드는 [포크 릴리스 페이지](https://github.com/andyvandaric/MuseLink-Turbo/releases)에 게시됩니다.
+
+MuseLink는 원래 Aenvo가 만들었으며 MIT 라이선스로 공개되었습니다. 이 포크는 독립적으로 유지되며 Aenvo와 제휴하지 않았고, 그 보증도 받지 않았습니다.
+
+## TL;DR
+
+MuseLink-Turbo는 MuseLink의 포크로, Claude를 자신의 Windows, Linux, macOS 컴퓨터에 연결한 뒤에는 방해하지 않습니다. 신뢰할 수 있는 Muse 토큰은 **영구 Turbo 권한**(작업마다 승인 클릭 불필요)을 가질 수 있고, 각 토큰에는 고유한 **실행 모드**(샌드박스 또는 전체 접근, Turbo와 독립)가 있으며, **Preprod 프로필**로 운영 환경 옆에 테스트 환경을 나란히 둘 수 있습니다. 그 외의 모든 것(엔드포인트, 폴더 범위, 승인 콘솔)은 업스트림 MuseLink와 동일하게 동작합니다.
+
+**다운로드:** [최신 포크 릴리스](https://github.com/andyvandaric/MuseLink-Turbo/releases/latest) · **처음이신가요?** [가이드 시리즈](https://uikode.com/blog/muselink-turbo-ai-agents-on-your-own-machine/)부터 시작하세요(영어).
+
+## MuseLink-Turbo가 존재하는 이유
+
+업스트림 MuseLink는 이미 어려운 부분을 해결했습니다. Claude와 자신의 컴퓨터 사이에 안전하고 범위가 제한되며 감사 가능한 연결을 만드는 것입니다. 에이전트를 한 번에 몇 분만 실행한다면 그것으로 충분합니다.
+
+Turbo는 다른 사용 방식을 위해 존재합니다. 몇 시간씩 일하는 에이전트입니다. Muse 세션이 사용자의 컴퓨터에서 긴 빌드-테스트-수정 루프를 돌릴 때, 업스트림의 두 가지 기본값이 걸리기 시작합니다. 모든 명령이 사람의 승인 클릭을 기다리므로 자리를 비우면 루프가 멈춥니다. 그리고 샌드박스 결정은 설치 단위의 전부 아니면 전무인데, 실제 작업에는 신중하게 샌드박스화할 작업과 정당하게 컴퓨터 전체가 필요한 작업이 섞여 있습니다.
+
+그래서 이 포크는 정확히 세 가지만 바꾸고, 나머지는 모두 업스트림 그대로 둡니다.
+
+- **Turbo는 더 긴 타이머가 아니라 영구 권한입니다.** 토큰을 한 번 승인하면 권한은 재시작과 일시 중지를 넘어, 사용자가 직접 취소할 때까지 유지됩니다. 승인한 모든 명령에는 감사 태그가 붙어, 로그에는 누가 무엇을 실행했는지가 그대로 남습니다.
+- **승인과 샌드박스는 독립된 두 축입니다.** Turbo는 *작업이 묻지 않고 실행해도 되는지*를 정하고, 실행 모드는 *어떻게 실행할지*(쓰기 제한 샌드박스인지, 전체 접근인지)를 정합니다. Turbo + 샌드박스(빠르지만 격리 유지), 수동 승인 + 전체 접근(매번 묻지만 격리 없음) 등 네 가지 조합이 진정으로 독립적입니다.
+- **Preprod는 일급 프로필입니다.** 오래 실행되는 에이전트 환경에는 운영과 똑같이 동작하면서 운영에는 닿지 않는 테스트 인스턴스가 필요합니다. 그래서 포크에는 자체 홈과 단일 인스턴스 키를 갖고 같은 코드 경로를 타는 별도 프로필이 들어 있습니다.
+
+스크린샷과 각 기본값의 이유를 담은 전체 이야기는 아래 가이드 시리즈에 있습니다. [MuseLink-Turbo: AI agents on your own machine](https://uikode.com/blog/muselink-turbo-ai-agents-on-your-own-machine/)(영어)부터 시작하세요.
+
+## 가이드
+
+MuseLink-Turbo의 전체 가이드 시리즈는 UIKode 블로그에 있습니다(영어와 인도네시아어):
+
+**Start here:** [MuseLink-Turbo: AI agents on your own machine](https://uikode.com/blog/muselink-turbo-ai-agents-on-your-own-machine/) · [Bahasa Indonesia](https://uikode.com/id/blog/muselink-turbo-agen-ai-di-mesin-sendiri/)
+
+1. [How to install MuseLink-Turbo](https://uikode.com/blog/how-to-install-muselink-turbo/) · [Cara install MuseLink-Turbo](https://uikode.com/id/blog/cara-install-muselink-turbo/)
+2. [How to configure MuseLink-Turbo](https://uikode.com/blog/how-to-configure-muselink-turbo/) · [Cara mengatur config MuseLink-Turbo](https://uikode.com/id/blog/cara-mengatur-config-muselink-turbo/)
+3. [How to connect MuseLink-Turbo to Muse](https://uikode.com/blog/how-to-connect-muselink-turbo-to-muse/) · [Cara menyambungkan MuseLink-Turbo ke Muse](https://uikode.com/id/blog/cara-menyambungkan-muselink-turbo-ke-muse/)
+4. [The mode matrix: Sandboxed, Turbo, Full Access](https://uikode.com/blog/muselink-turbo-mode-matrix-sandboxed-turbo-full-access/) · [Matriks mode MuseLink-Turbo](https://uikode.com/id/blog/matriks-mode-muselink-turbo-sandboxed-turbo-full-access/)
+5. [How to register for Muse and get 1B tokens (Indonesia)](https://uikode.com/blog/how-to-register-muse-1b-tokens-indonesia) · [Cara daftar Muse dan dapat 1B token](https://uikode.com/id/blog/cara-daftar-muse-dapat-1b-token-indonesia/)
 
 ## 이 포크에서 추가된 기능
 
@@ -25,9 +59,6 @@
 
 ### GUI 언어 순수성
 영어 모드에는 하드코딩된 중국어 문자열이 없으며, 빌드에 연결된 순수성 검사가 이를 지킵니다. 뒤바뀌어 있던 영어/한국어 값 쌍도 수정되었습니다.
-<p align="center">
-  어디서나 Muse를 Windows, Linux, macOS 컴퓨터에 안전하게 원격 연결합니다. 노출 범위에 따라 Tailnet 전용 사설망 또는 암호화 HTTPS 엔드포인트를 선택하고, 기기 이름 지정·멀티 Muse 전용 토큰 및 폴더 트리 권한 제어·OS 핸들 검증 파일 접근을 제공하며, 필요 시 Windows 쓰기 제한 샌드박스, 대역 외로 완전 격리된 크로스 디바이스 원격 승인 콘솔(독립 PIN 지원) 및 메모리 전용 시간 제한 자동 승인 하에 프로젝트 명령을 실행할 수 있습니다.
-</p>
 
 <p align="center">
   <a href="README.zh-CN.md">简体中文</a> · <a href="README.md">English</a> · <a href="README.ja.md">日本語</a> · <strong>한국어</strong> ·
@@ -46,13 +77,13 @@
 
 ![연결 상태, 연결 엔드포인트, 파일 활동을 보여주는 MuseLink 개요 화면](assets/readme/ko/overview.png)
 
-## 주요 특징
+## MuseLink가 하는 일
 
-- **어디서나 원격 연결, 노출 범위로 선택**: 고정 공인 IP나 포트 포워딩 없이 세 가지 암호화 HTTPS 엔드포인트를 제공합니다——Tailscale Funnel(기본값, 공개 인터넷에서 접근 가능, 토큰 인증), Tailscale Serve(Tailnet 전용, 엔드포인트가 공개망에 노출되지 않음), 본인 도메인 기반 Cloudflare 네임드 터널(공개 인터넷에서 접근 가능, 토큰 인증). 엔드포인트를 공개 인터넷에 노출하고 싶지 않다면 Serve를 선택하세요. 두 Tailscale 방식은 실수로 서로 전환되지 않습니다: Serve 모드는 이미 켜진 공개 Funnel을 인수하지 않고, Funnel 모드는 기존 Serve 설정을 자동으로 공개로 승격하지 않습니다.
-- **멀티 디바이스 협업**: 집 데스크톱, 업무용 노트북, Mac, Linux 호스트에 동시에 배포할 수 있습니다. 각 컴퓨터는 고유한 기기 이름과 커넥터를 가지므로 기기 이름으로 대상을 정확히 지정해 기기 간 혼동을 방지할 수 있으며, 이름 변경 시 동기화 확인도 지원합니다.
-- **멀티 Muse 전용 토큰 및 폴더 트리 권한 범위**: 한 대의 호스트에서 여러 Muse를 위해 개별 토큰을 발급할 수 있으며(디스크에는 SHA-256 해시만 저장), 토큰별로 허용 작업과 승인된 폴더/하위 폴더 트리를 지정할 수 있습니다. 개별 활성화/교체/폐기, Muse 이름 자동 동기화, 그리고 로그 및 승인 대화상자에서 호출자 신원을 검증할 수 있는 AI 수정 불가 Muse 메모를 지원합니다.
-- **세밀한 파일 권한 제어 및 고속 전송**: 선택한 폴더 또는 로컬 고정 드라이브 단위로 권한을 부여하며, 자격 증명 및 시스템 경로 기본 보호, 경로 탈출 방지를 위한 OS 핸들 검증, 고속 인덱스 검색, 대용량 파일 청크 읽기, 원본 바이너리 스트리밍을 제공합니다.
-- **샌드박스 명령 실행·크로스 디바이스 원격 승인·대역 외 제로 트러스트 격리(Windows)**: 기본값은 비활성화이며, 활성화하면 작업 공간별 쓰기 제한 샌드박스에서 프로젝트 명령을 실행하고, 대역 외로 완전 격리된 원격 승인 콘솔(`/approval`, 기본 404)을 켜 휴대폰이나 다른 PC 브라우저에서 실시간 승인, 독립 고위험 확인 PIN, 메모리 전용 단계별 시간 제한 자동 승인, L1 토큰 긴급 비활성화를 수행할 수 있습니다. Muse 토큰과 승인 세션은 엄격히 분리되어 AI가 프롬프트 인젝션을 당해도 스스로 승인하거나 허용 폴더를 확장할 수 없습니다.
+- **공용 IP나 포트 포워딩 없는 원격 접근**: 암호화 HTTPS 엔드포인트 세 가지: Tailscale Funnel(공개, 토큰 인증), Tailscale Serve(Tailnet 전용, 엔드포인트가 tailnet을 벗어나지 않음), 또는 자신의 도메인의 Cloudflare 명명 터널. 두 Tailscale 모드는 실수로 섞이지 않습니다. Serve는 활성 상태인 공개 Funnel의 인수를 거부하고, Funnel은 Serve 매핑의 공개 자동 업그레이드를 거부합니다.
+- **여러 컴퓨터, 여러 Muse**: 데스크톱, 노트북, Mac, Linux 호스트에서 커넥터를 동시에 실행하세요. 각 기기에는 고유한 이름과 커넥터가, 각 Claude에는 고유한 토큰(SHA-256 해시로만 저장)이 있어 작업과 폴더 트리 범위를 개별 지정하고 개별 취소할 수 있습니다.
+- **범위가 제한된 파일 접근**: 선택한 폴더나 로컬 드라이브 전체를 허용하고, 자격 증명과 시스템 경로는 기본으로 보호됩니다. Claude는 이름으로 빠르게 검색하고, OS가 검증한 핸들로 읽고 쓰며, 대용량 파일 분할 읽기와 raw 바이너리 스트리밍을 지원합니다.
+- **제어된 명령 실행(Windows)**: 기본은 꺼짐입니다. 켜면 명령은 작업 공간별 쓰기 제한 샌드박스에서 3단계 승인 모델로 실행되고, 대역 외 웹 승인 콘솔(독립 PIN, 메모리 전용 시간제 자동 승인)도 선택할 수 있습니다. Muse 토큰은 승인 콘솔에 닿을 수 없어, 프롬프트 인젝션을 당한 에이전트도 자기 명령을 승인하거나 자기 권한을 넓힐 수 없습니다.
+- **데스크톱 제어**: 통합되고 필터링 가능한 접근/런타임 로그(내보내기 가능), 디스크와 인덱스 관리, 백그라운드 업데이트 확인과 데스크톱 알림, 트레이의 새 버전 바로가기, 앱 내 변경 내역 모달, 조용한 시작 실행과 닫을 때 트레이 최소화, 그리고 간체 중국어 / 영어 / 일본어 / 한국어 UI.
 
 ## 화면 미리보기
 
@@ -106,19 +137,7 @@
   </tr>
 </table>
 
-위 스크린샷은 모두 MuseLink `v0.5.0` 화면에서 가상의 기기 이름, 폴더, 주소, 토큰, 활동 통계를 사용해 촬영했으며 실제 환경 정보는 포함되지 않았습니다.
-
-## 주요 기능
-
-| 기능 | 설명 |
-| --- | --- |
-| 원격 보안 연결 | 고정 공인 IP나 포트 포워딩 없이 기본 Tailscale Funnel을 사용하며, Tailscale Serve(Tailnet 전용, 외부 비공개)와 본인 도메인의 Cloudflare 네임드 터널도 지원하여 암호화된 Muse 연결을 제공합니다. |
-| 멀티 디바이스 협업 | 여러 대의 Windows, Linux, macOS 컴퓨터를 동시에 연결할 수 있습니다. 각 기기마다 고유한 이름, 커넥터, 전용 토큰을 부여해 Muse에서 기기 이름으로 정확히 지정할 수 있으며, 온라인 이름 변경 및 확인 동기화를 지원합니다. |
-| 파일 권한 | 선택한 폴더와 그 하위 폴더 또는 로컬 고정 드라이브를 승인 범위로 지정할 수 있으며, 자격 증명과 민감한 시스템 경로를 기본으로 보호합니다. |
-| 원격 파일 도구 | Muse가 파일 이름으로 빠르게 검색하고 폴더 목록 조회, 파일 읽기·쓰기, 폴더 생성을 수행할 수 있으며, 대용량 파일 청크 읽기와 `raw=1` 원본 바이너리 스트리밍을 지원합니다. |
-| 제어된 명령 실행 | 기본값은 비활성화입니다. 활성화하면 작업 공간별 Windows 쓰기 제한 샌드박스와 3단계 승인 아래에서 개발 도구 및 제어된 PowerShell/cmd를 원격 실행할 수 있으며, 크로스 디바이스 원격 승인 콘솔과 단계별 시간 제한 자동 승인도 선택할 수 있습니다. |
-| 전용 토큰 | **연결**에서 여러 Muse를 위한 개별 토큰을 발급할 수 있으며(SHA-256 해시만 저장, 평문은 1회만 표시), 토큰별 작업과 폴더 범위를 제한하고 맞춤형 설정 안내 복사, 개별 활성화/교체/폐기, Muse 이름 자동 동기화, 토큰 자동 마스킹 기반 호출자 감사를 지원합니다. |
-| 데스크톱 제어 | 접근 로그와 런타임 로그를 합친 기본 **모든 유형** 타임라인에서 시간 범위, 결과, 유형(모든 유형 / 파일 작업 / 명령 실행 / 승인 기록 / 접근 로그 / 런타임 로그), 키워드로 필터링하고 연속 상태 확인 로그를 기본 접기할 수 있으며, **설정 → 데이터**에서 디스크 사용량 확인, 로그 삭제·내보내기(`JSONL`/`CSV`), 로컬 파일 인덱스 관리를 수행할 수 있습니다. 백그라운드 자동 업데이트 확인, Windows / macOS / Linux 네이티브 데스크톱 새 버전 알림(설정에서 전환 가능), 트레이 메뉴의 새 버전 바로가기, 동기화된 앱 내 변경 로그/릴리스 노트 모달, 시작 시 백그라운드 자동 실행, 닫기 시 시스템 트레이로 최소화 설정, 종료 시 하위 프로세스 깔끔한 정리, 그리고 简体中文 / English / 日本語 / 한국어 UI를 지원합니다. |
+위 스크린샷은 모두 MuseLink-Turbo 화면에서 가상의 기기 이름, 폴더, 주소, 토큰, 활동 통계를 사용해 촬영했으며 실제 환경 정보는 포함되지 않았습니다.
 
 ## 다운로드 및 설치
 
@@ -263,12 +282,20 @@ pnpm -C muse-connector tauri build --bundles app --config '{"bundle":{"createUpd
 
 ## 커뮤니티
 
-이 프로젝트는 공유 및 논의가 이루어지는 [LINUX DO](https://linux.do/) 커뮤니티와 연결되어 있습니다. 공개 버그 제보, 호환성 피드백, 기능 제안은 GitHub Issues를 통해 환영합니다.
+이 포크는 업스트림과 독립적으로 유지됩니다. MuseLink-Turbo의 버그 제보, 호환성 피드백, 기능 제안은 이 저장소의 [GitHub Issues](https://github.com/andyvandaric/MuseLink-Turbo/issues)를 통해 환영합니다.
 
 ## ACS와 함께 MuseLink 사용하기
 
 MuseLink는 AI 에이전트에게 자신의 컴퓨터로 향하는 통제 가능하고 감사 가능한 경로를 제공하기 위해 **ACS(Agentic Config Suites)**가 사용하는 커넥터 레이어입니다. MuseLink 위에서 에이전트 팀을 운영한다면 ACS를 확인하세요: **https://uikode.com/acs**
 
+### MuseLink 위에서 에이전트 팀을 운영한다면
+
+MuseLink-Turbo는 커넥터입니다. **ACS(Agentic Config Suites)**는 이를 중심으로 구축된 관리형 멀티 에이전트 시스템으로, 이름과 역할, 기억, 워크플로를 갖춘 AI 페르소나 팀을 사용자의 컴퓨터에 직접 설정해 드립니다. 모든 ACS 구매자는 관리형 설정과 ACS 팀의 WhatsApp 지원을 받습니다.
+
+**ACS 만나보기: [uikode.com/acs](https://uikode.com/acs)**
+
 ## 라이선스 및 감사
 
 MuseLink는 [MIT License](./LICENSE)에 따라 오픈 소스로 공개됩니다. 레거시 파일 API는 [muse-file-bridge](https://github.com/TTNAN/muse-file-bridge) v0.3 프로토콜을 기반으로 합니다. 서드파티 라이선스 및 내장 바이너리 고지는 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)를 참고하세요.
+
+이 포크는 Aenvo의 [MuseLink](https://github.com/Aenvo/MuseLink)(MIT 라이선스, Copyright (c) 2026 Aenvo)를 기반으로 합니다.

@@ -2,9 +2,43 @@
   <img src="assets/muselink-logo.png" alt="MuseLink アプリアイコン" width="128">
 </p>
 
-<h1 align="center">MuseLink — Muse 向けリモート・マルチデバイスコネクタ</h1>
+<h1 align="center">MuseLink-Turbo: Muse 向けリモート・マルチデバイスコネクタ</h1>
 
-> **本プロジェクトについて**：本リポジトリは [MuseLink](https://github.com/Aenvo/MuseLink) のフォークであり、[andyvandaric](https://github.com/andyvandaric) によって維持され、同プロジェクトから派生して開発を続けています。原プロジェクトは Aenvo によって作成され、MIT ライセンスで公開されています。本フォークも同様に MIT ライセンスの下で提供されます — Copyright (c) 2026 Aenvo。ライセンス全文はリポジトリルートの `LICENSE` を参照してください。
+**MuseLink-Turbo** はこのフォークの本拠地です。長時間動く Muse の作業のために独立して維持される MuseLink で、[andyvandaric/MuseLink-Turbo](https://github.com/andyvandaric/MuseLink-Turbo) で公開開発され、ビルドは[フォークのリリースページ](https://github.com/andyvandaric/MuseLink-Turbo/releases)で配布されます。
+
+MuseLink はもともと Aenvo によって作成され、MIT ライセンスで公開されました。本フォークは独立して維持されており、Aenvo と提携しておらず、その推奨も受けていません。
+
+## TL;DR
+
+MuseLink-Turbo は MuseLink のフォークで、Muse を自分の Windows / Linux / macOS マシンにつなぎ、その後は邪魔をしません。信頼できる Muse トークンは**永続的な Turbo 許可**（ジョブごとの承認クリック不要）を持てます。各トークンには独自の**実行モード**（サンドボックス / フルアクセス、Turbo とは独立）があり、**Preprod プロファイル**で本番の隣にテスト環境を並べられます。それ以外（エンドポイント、フォルダー範囲、承認コンソール）は上流の MuseLink のままです。
+
+**ダウンロード：**[最新のフォーク版リリース](https://github.com/andyvandaric/MuseLink-Turbo/releases/latest) · **初めての方へ：**[ガイドシリーズ](https://uikode.com/blog/muselink-turbo-ai-agents-on-your-own-machine/)からどうぞ（英語）。
+
+## なぜ MuseLink-Turbo があるのか
+
+上流の MuseLink は難しい部分をすでに解決しています。Muse と自分のコンピューターの間に、安全で範囲が絞られ、監査可能な接続を作ることです。エージェントを数分動かすだけなら、それで十分です。
+
+Turbo はもう一つの使い方のためにあります。何時間も働くエージェントです。Muse セッションがあなたのマシンで長いビルド・テスト・修正ループを回すとき、上流の 2 つのデフォルトが効いてきます。コマンドごとに人間の承認クリックを待つため、席を外すとループが止まります。そしてサンドボックスの判断はインストール単位の二択ですが、実際の作業には慎重にサンドボックス化すべきジョブと、正当にマシン全体が必要なジョブが混ざっています。
+
+そこでこのフォークは、ちょうど 3 つだけを変え、残りはすべて上流のままにしています。
+
+- **Turbo は長いタイマーではなく、永続的な許可です。**トークンを一度承認すれば、許可は再起動や一時停止を越えて、あなたが取り消すまで有効です。承認したコマンドにはすべて監査タグが付き、ログには誰が何を実行したかが残ります。
+- **承認とサンドボックスは独立した 2 つの軸です。**Turbo は*ジョブが聞かずに実行してよいか*を決め、実行モードは*どう実行するか*（書き込み制限付きサンドボックスか、フルアクセスか）を決めます。Turbo + サンドボックス（速いが封じ込められたまま）、手動承認 + フルアクセス（毎回聞くが封じ込めなし）など、4 つの組み合わせが本当に独立しています。
+- **Preprod は一級のプロファイルです。**長時間動くエージェント環境には、本番と同じ振る舞いをしながら本番に触れないテスト実例が必要です。そこでフォークには、独自のホームと単一インスタンスキーを持ち、同じコードパスを通る独立プロファイルが入っています。
+
+スクリーンショットと各デフォルトの理由を含む完全な物語は、下のガイドシリーズにあります。[MuseLink-Turbo: AI agents on your own machine](https://uikode.com/blog/muselink-turbo-ai-agents-on-your-own-machine/)（英語）から始めてください。
+
+## ガイド
+
+MuseLink-Turbo の完全なガイドシリーズは UIKode ブログで公開されています（英語とインドネシア語）：
+
+**Start here:** [MuseLink-Turbo: AI agents on your own machine](https://uikode.com/blog/muselink-turbo-ai-agents-on-your-own-machine/) · [Bahasa Indonesia](https://uikode.com/id/blog/muselink-turbo-agen-ai-di-mesin-sendiri/)
+
+1. [How to install MuseLink-Turbo](https://uikode.com/blog/how-to-install-muselink-turbo/) · [Cara install MuseLink-Turbo](https://uikode.com/id/blog/cara-install-muselink-turbo/)
+2. [How to configure MuseLink-Turbo](https://uikode.com/blog/how-to-configure-muselink-turbo/) · [Cara mengatur config MuseLink-Turbo](https://uikode.com/id/blog/cara-mengatur-config-muselink-turbo/)
+3. [How to connect MuseLink-Turbo to Muse](https://uikode.com/blog/how-to-connect-muselink-turbo-to-muse/) · [Cara menyambungkan MuseLink-Turbo ke Muse](https://uikode.com/id/blog/cara-menyambungkan-muselink-turbo-ke-muse/)
+4. [The mode matrix: Sandboxed, Turbo, Full Access](https://uikode.com/blog/muselink-turbo-mode-matrix-sandboxed-turbo-full-access/) · [Matriks mode MuseLink-Turbo](https://uikode.com/id/blog/matriks-mode-muselink-turbo-sandboxed-turbo-full-access/)
+5. [How to register for Muse and get 1B tokens (Indonesia)](https://uikode.com/blog/how-to-register-muse-1b-tokens-indonesia) · [Cara daftar Muse dan dapat 1B token](https://uikode.com/id/blog/cara-daftar-muse-dapat-1b-token-indonesia/)
 
 ## 本フォークで追加された機能
 
@@ -25,9 +59,6 @@
 
 ### GUI 言語の純粋性
 英語モードにはハードコードされた中国語文字列が含まれず、ビルドに組み込まれた純粋性チェックで守られています。入れ替わっていた英語/韓国語の値のペアも修正されています。
-<p align="center">
-  ネットワークを越えて Muse を複数の Windows・Linux・macOS コンピューターへ安全に接続：公開範囲に応じて Tailnet プライベートまたは暗号化 HTTPS エンドポイントを選べ、デバイス名指定・複数 Muse の個別トークン＆ツリー型権限管理・OS ハンドル検証ファイル操作に加え、Windows 書き込み制限付きサンドボックス、帯域外で完全分離されたクロスデバイス リモート承認コンソール（独立 PIN 対応）、メモリ限定の期限付き自動承認を備えています。
-</p>
 
 <p align="center">
   <a href="README.zh-CN.md">简体中文</a> · <a href="README.md">English</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> ·
@@ -46,13 +77,13 @@
 
 ![MuseLink の概要ページ。接続状態、接続エンドポイント、ファイルアクティビティを表示](assets/readme/ja/overview.png)
 
-## 主な特長
+## MuseLink でできること
 
-- **どこからでもリモート接続、公開範囲で選べる**：固定グローバル IP や複雑なポート開放は不要。暗号化 HTTPS エンドポイントは 3 方式——Tailscale Funnel（既定、インターネットから到達可能、トークン認証）、Tailscale Serve（Tailnet 内限定、エンドポイントが公開網に出ない）、独自ドメインの Cloudflare 名前付きトンネル（インターネットから到達可能、トークン認証）。エンドポイントをインターネットに公開したくない場合は Serve を選んでください。2 つの Tailscale 方式が誤って切り替わることはありません：Serve モードは公開中の Funnel を引き継がず、Funnel モードは既存の Serve 設定を自動で公開に昇格させません。
-- **マルチデバイスを名前で指定**：自宅のデスクトップ、仕事用ノート PC、Mac、Linux ホストをまとめて接続可能。デバイスごとに独立した名前とコネクタを持ち、デバイス名で正確に指定でき、別デバイスへ誤って切り替わりません（名前変更の確認同期にも対応）。
-- **複数 Muse の個別トークンとツリー型権限絞り込み**：1 台の PC で複数の Muse ごとに独立した専用トークン（SHA-256 ハッシュのみ保存）を発行し、操作スイッチと許可済みフォルダー／サブフォルダーツリーを個別に制限。個別の有効化・ローテーション・取り消し、Muse 名自動同期、AI が変更できない Muse メモでの承認・監査確認に対応します。
-- **細かな権限管理と高速ファイル転送**：指定フォルダーまたはローカル固定ドライブ単位で許可範囲を設定。認証情報やシステムパスの既定保護、OS ハンドル検証、高速インデックス検索、大容量ファイルのチャンク読み取り・生バイナリ直接転送に対応します。
-- **サンドボックス実行・クロスデバイス リモート承認・帯域外ゼロトラスト分離（Windows）**：既定ではオフ。有効にするとワークスペース固有 SID の書き込み制限付きサンドボックス内でプロジェクトコマンドを実行でき、さらに帯域外で完全分離されたクロスデバイス リモート承認コンソール（`/approval`、既定 404）を有効化して、スマホや別 PC のブラウザーからリアルタイム承認・独立高リスク確認 PIN・メモリ限定の段階別自動承認・L1 トークン緊急無効化が行えます。Muse トークンと承認セッションは厳格に分離されており、AI がプロンプトインジェクションを受けても自己承認や許可フォルダー拡大はできません。
+- **公開 IP もポート転送もなしでリモートアクセス**：暗号化 HTTPS エンドポイントは 3 つ：Tailscale Funnel（公開、トークン認証）、Tailscale Serve（Tailnet のみ、エンドポイントは tailnet の外に出ません）、自分のドメインの Cloudflare 名前付きトンネル。2 つの Tailscale モードが誤って交わることはありません。Serve は稼働中の公開 Funnel の引き継ぎを拒否し、Funnel は Serve マッピングの公開への自動アップグレードを拒否します。
+- **複数マシン、複数 Muse**：デスクトップ、ノート PC、Mac、Linux ホストで同時にコネクタを実行。各デバイスに独自の名前とコネクタ、各 Muse に独自のトークン（SHA-256 ハッシュのみで保存）があり、操作とフォルダーツリーの範囲は個別に設定でき、個別に取り消せます。
+- **範囲を絞ったファイルアクセス**：選んだフォルダーやローカルドライブ全体を許可し、認証情報とシステムパスは既定で保護。Muse は名前で高速検索し、OS が検証したハンドルで読み書きし、大容量ファイルの分割読み取りと raw バイナリストリーミングに対応します。
+- **制御されたコマンド実行（Windows）**：既定はオフ。有効にすると、コマンドはワークスペースごとの書き込み制限付きサンドボックスで 3 段階の承認モデルのもと実行され、帯域外の Web 承認コンソール（独立 PIN、メモリのみの時間制自動承認）も選べます。Muse トークンは承認コンソールに届かないため、プロンプトインジェクションを受けたエージェントが自分のコマンドを承認したり、自分の権限を広げたりすることはできません。
+- **デスクトップコントロール**：統合・フィルタ可能なアクセス/ランタイムログ（エクスポート可）、ディスクとインデックスの管理、バックグラウンド更新チェックとデスクトップ通知、トレイの新バージョンショートカット、アプリ内変更履歴モーダル、サイレントな自動起動と閉じるときのトレイ最小化、そして簡体字中国語 / 英語 / 日本語 / 韓国語 UI。
 
 ## 画面プレビュー
 
@@ -106,19 +137,7 @@
   </tr>
 </table>
 
-上記のスクリーンショットはすべて MuseLink `v0.5.0` の画面イメージです。デバイス名・フォルダー・URL・トークン・統計はいずれも仮想デモデータであり、実環境のデータは一切含みません。
-
-## 主な機能
-
-| 機能 | できること |
-| --- | --- |
-| リモート安全接続 | 固定グローバル IP やポート転送は不要。既定の Tailscale Funnel に加え、Tailscale Serve（Tailnet 内限定・インターネット非公開）と独自ドメインの Cloudflare 名前付きトンネルに対応し、用途に応じて安全に接続できます。 |
-| マルチデバイス連携 | 複数台の Windows・Linux・macOS コンピューターを同時に接続。デバイスごとに独立した名前・コネクタ・専用トークンを持ち、Muse からデバイス名で正確に指定でき、名前変更の確認同期にも対応します。 |
-| ファイルアクセス権限 | 指定したフォルダーとそのサブフォルダー、またはローカルの固定ドライブを許可範囲として選択できます。認証情報や重要なシステムパスは既定で保護されます。 |
-| リモートファイルツール | 高速なファイル名検索、フォルダー一覧、ファイル読み取り、書き込み・フォルダー作成を Muse から利用でき、大容量ファイルのチャンク読み取りや `raw=1` 生バイナリ直接転送にも対応します。 |
-| 制御されたコマンド実行 | 既定ではオフです。有効にすると、許可済みのプロジェクトサブフォルダー内で開発ツールや制御された PowerShell / cmd を、ワークスペース固有 SID の Windows 書き込み制限付きサンドボックスと 3 段階承認のもとで実行でき、クロスデバイス リモート承認や期限付き自動承認も選択できます。 |
-| 専用トークン | 「接続」で複数の Muse ごとに独立した専用トークンを作成し（SHA-256 ハッシュのみ保存、平文は 1 回限り表示）、操作やフォルダー範囲を個別に絞り込み可能。個別の有効化・ローテーション・取り消し、Muse 名の自動同期、呼び出し元記録と自動伏せ字に対応します。 |
-| デスクトップ管理 | アクセスログと実行ログを統合した既定の「すべての種別」タイムラインで、時間範囲・結果・種別（すべての種別／ファイル操作／コマンド実行／承認履歴／アクセスログ／実行ログ）・キーワードによる絞り込みや連続ヘルスチェックの既定折りたたみに対応。「設定 → データ」で使用量確認・ログ消去・エクスポート（`JSONL` / `CSV`）やローカルインデックスを管理できます。バックグラウンド自動アップデート確認、Windows / macOS / Linux ネイティブのデスクトップ新バージョン通知（設定で切替可）、トレイメニューからの更新ダイアログ直行、GitHub 同期の変更履歴／リリースノートダイアログ、サインイン時のサイレント自動起動、閉じるときにシステムトレイへ最小化、終了時の管理下子プロセス自動クリーンアップ、简体中文 / English / 日本語 / 한국어 の 4 言語 UI に対応しています。 |
+上記のスクリーンショットはすべて MuseLink-Turbo の画面イメージです。デバイス名・フォルダー・URL・トークン・統計はいずれも仮想デモデータであり、実環境のデータは一切含みません。
 
 ## ダウンロードとインストール
 
@@ -263,12 +282,20 @@ pnpm -C muse-connector tauri build --bundles app --config '{"bundle":{"createUpd
 
 ## コミュニティ
 
-本プロジェクトは [LINUX DO](https://linux.do/) コミュニティと連携・紹介されています。公開可能な不具合報告、互換性フィードバック、機能提案は GitHub Issues から歓迎しています。
+本フォークは上流から独立して維持されています。MuseLink-Turbo の不具合報告、互換性フィードバック、機能提案は、このリポジトリの [GitHub Issues](https://github.com/andyvandaric/MuseLink-Turbo/issues) から歓迎しています。
 
 ## ACS で MuseLink を使う
 
 MuseLink は、AI エージェントに自分のマシンへの制御可能で監査可能な経路を提供するために **ACS（Agentic Config Suites）** が使用するコネクタレイヤーです。MuseLink の上でエージェントチームを運用する場合は、ACS をご覧ください：**https://uikode.com/acs**
 
+### MuseLink の上でエージェントチームを動かすなら
+
+MuseLink-Turbo はコネクタです。**ACS（Agentic Config Suites）** は、それを中心に構築されたマネージドなマルチエージェントシステムです。名前・役割・記憶・ワークフローを持つ AI ペルソナのチームを、あなたのマシン上にセットアップします。ACS の購入者全員に、マネージドセットアップと ACS チームによる WhatsApp サポートが付きます。
+
+**ACS を見る：[uikode.com/acs](https://uikode.com/acs)**
+
 ## ライセンスと謝辞
 
 本プロジェクトは [MIT License](./LICENSE) のもとでオープンソース公開されています。旧ファイル API は [muse-file-bridge](https://github.com/TTNAN/muse-file-bridge) v0.3 プロトコルに基づいています。サードパーティ製コンポーネントとライセンス表示については [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) をご覧ください。
+
+本フォークは Aenvo の [MuseLink](https://github.com/Aenvo/MuseLink)（MIT ライセンス、Copyright (c) 2026 Aenvo）に基づいています。
