@@ -3,7 +3,12 @@ name: Release
 on:
   push:
     tags:
-      - "v*"
+      # Fork tags (v<version>-turbo.N) must never fire the upstream
+      # Release workflow: its version gate demands an exact tag ==
+      # package version match, which no suffixed fork tag can satisfy
+      # (PM2-050). Fork releases run through fork-release-build.yml.
+      # This pattern matches plain upstream version tags only.
+      - "v[0-9]+.[0-9]+.[0-9]+"
   workflow_dispatch:
     inputs:
       tag:
