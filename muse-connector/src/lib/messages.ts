@@ -1232,6 +1232,10 @@ export const english = {
   "第 {0}/{1} 页": "Page {0}/{1}",
   "上一页": "Prev",
   "下一页": "Next",
+  "需要完成 Tailscale 授权才能继续连接": "Tailscale authorization is required to continue connecting",
+  "需要为此 Tailnet 开启 Funnel 授权才能继续连接": "Funnel authorization must be enabled for this tailnet to continue connecting",
+  "打开授权页面": "Open the authorization page",
+  "重新检查": "Check again",
 } as const;
 
 export const japanese: Record<keyof typeof english, string> = {
@@ -2468,6 +2472,10 @@ export const japanese: Record<keyof typeof english, string> = {
   "第 {0}/{1} 页": "{0}/{1} ページ",
   "上一页": "前へ",
   "下一页": "次へ",
+  "需要完成 Tailscale 授权才能继续连接": "接続を続けるには Tailscale の認証が必要です",
+  "需要为此 Tailnet 开启 Funnel 授权才能继续连接": "接続を続けるには、この Tailnet で Funnel の認可を有効にする必要があります",
+  "打开授权页面": "認証ページを開く",
+  "重新检查": "再確認",
 };
 
 export const korean: Record<keyof typeof english, string> = {
@@ -3704,4 +3712,8 @@ export const korean: Record<keyof typeof english, string> = {
   "第 {0}/{1} 页": "{0}/{1} 페이지",
   "上一页": "이전",
   "下一页": "다음",
+  "需要完成 Tailscale 授权才能继续连接": "연결을 계속하려면 Tailscale 인증이 필요합니다",
+  "需要为此 Tailnet 开启 Funnel 授权才能继续连接": "연결을 계속하려면 이 Tailnet에서 Funnel 승인을 활성화해야 합니다",
+  "打开授权页面": "인증 페이지 열기",
+  "重新检查": "다시 확인",
 };
