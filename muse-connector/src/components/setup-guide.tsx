@@ -14,6 +14,8 @@ import { providerToolAvailable, publicAddress, readSetupVerification, saveSetupV
 import { accessPolicyKey, agentCredentialIssue, agentTrial, connectorBrief, hasFileGrant, tokenCapabilities } from "@/lib/agent-setup";
 import { providerLabels, type BridgeModel, type IssuedAgentToken, type Snapshot } from "@/lib/use-bridge";
 import type { DeviceNameModel } from "@/lib/use-device-name";
+import AuthCard from "@/components/auth-card";
+import { doctorAuthUrl } from "@/lib/connection-doctor";
 import { cn } from "@/lib/utils";
 
 const steps = ["选择文件管理方式", "准备公网连接", "接入 Muse", "确认首次试用"] as const;
@@ -339,6 +341,7 @@ export default function SetupGuide({
             ? installed ? t("登录本机 Tailscale，并确认发起 Muse 请求的设备可以访问此 Tailnet。") : t("先下载安装 Tailscale，完成后重新检测。")
             : installed ? t("当前使用 {0}。请先在连接页配置域名与命名隧道。", t(providerLabels[kind])) : t("先安装 Cloudflare 的 cloudflared 工具，完成后重新检测。")}</p>
         {desktop.desired_enabled && status.note !== actionError?.message ? <p className="break-words" role="status">{diagnostic(status.note)}</p> : null}
+        {doctorAuthUrl(snapshot) ? <AuthCard url={doctorAuthUrl(snapshot)!} reason={status.login_state === "needs_login" || status.login_state === "needs_machine_auth" ? "login" : "funnel"} onRecheck={() => void bridge.refresh()} busy={busy} /> : null}
         <div className="flex flex-wrap gap-2">
           {!installed ? <Button size="sm" variant="outline" disabled={busy || refreshing} onClick={() => void refreshTools()}>
             <RefreshCw data-icon="inline-start" />{refreshing ? t("正在检测…") : t("重新检测")}

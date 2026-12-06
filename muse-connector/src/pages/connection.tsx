@@ -1,6 +1,6 @@
 import { useLanguage, type Translate } from "@/lib/i18n";
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, ExternalLink, RefreshCw, Save } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Copy, ExternalLink, RefreshCw, Save, X, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { Notice, type Confirmation } from "@/components/feedback";
 import DeviceNameField from "@/components/device-name-field";
 import AgentConnection from "@/components/agent-connection";
+import AuthCard from "@/components/auth-card";
+import { doctorAuthUrl, doctorChecks } from "@/lib/connection-doctor";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import type { DeviceNameModel } from "@/lib/use-device-name";
 import { providerLabels, type BridgeModel, type ProviderKind, type ProviderSettings } from "@/lib/use-bridge";
 
@@ -87,6 +90,24 @@ export default function Connection({
 }) {
   const { t, language, diagnostic } = useLanguage();
   const { snapshot: s, busy, run } = bridge;
+  const checks = doctorChecks(s);
+  const authUrl = doctorAuthUrl(s);
+  const authReason: "login" | "funnel" =
+    s?.status.login_state === "needs_login" || s?.status.login_state === "needs_machine_auth"
+      ? "login"
+      : "funnel";
+  const copyDiagnostics = async () => {
+    const lines = checks.map(
+      (check) =>
+        `${t(check.messageKey)}: ${check.status === "pass" ? t("通过") : check.status === "fail" ? t("未通过") : t("检查中")}`,
+    );
+    try {
+      await navigator.clipboard.writeText(lines.join("\n"));
+      toast.success(t("连接诊断已复制"));
+    } catch {
+      toast.error(t("复制诊断失败，请重试。"));
+    }
+  };
   const isPreprod = s?.profile === "preprod";
   const rawCurrent = s?.desktop.provider;
   const current: ProviderSettings = normalize(rawCurrent ?? { kind: "tailscale", tunnel_id: "", hostname: "", https_port: 443 }, isPreprod);
@@ -240,6 +261,39 @@ export default function Connection({
               </div>
             </div>
           ) : null}
+        </CardContent>
+      </Card>
+    ) : null}
+
+    {s ? (
+      <Card>
+        <CardHeader>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <CardTitle>{t("连接诊断")}</CardTitle>
+            <Button type="button" size="sm" variant="outline" onClick={() => void copyDiagnostics()}>
+              <Copy data-icon="inline-start" />
+              {t("复制连接诊断")}
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          {authUrl ? (
+            <AuthCard url={authUrl} reason={authReason} onRecheck={() => void bridge.refresh()} busy={!!busy} />
+          ) : null}
+          <ul className="flex flex-col gap-1.5">
+            {checks.map((check) => (
+              <li key={check.id} className="flex items-center gap-2 text-sm">
+                {check.status === "pass" ? (
+                  <CheckCircle2 className="size-4 text-emerald-600" />
+                ) : check.status === "fail" ? (
+                  <XCircle className="size-4 text-destructive" />
+                ) : (
+                  <RefreshCw className="size-4 text-muted-foreground" />
+                )}
+                <span>{t(check.messageKey)}</span>
+              </li>
+            ))}
+          </ul>
         </CardContent>
       </Card>
     ) : null}
@@ -491,6 +545,23 @@ export default function Connection({
         }}
         confirm={confirm}
       />
+    ) : null}
+
+    {!s.desktop.acs_promo_dismissed ? (
+      <Card>
+        <CardContent className="flex items-start gap-3 pt-6">
+          <p className="min-w-0 flex-1 text-sm text-muted-foreground">
+            {t("想在 MuseLink 上搭建更大的智能体系统？ACS 是围绕 MuseLink 构建的多智能体系统，为每位购买者提供托管式配置和 ACS 团队的 WhatsApp 支持。")}
+            {" "}
+            <button type="button" className="underline underline-offset-4" onClick={() => void openUrl("https://uikode.com/acs")}>
+              {t("了解更多")}
+            </button>
+          </p>
+          <Button variant="ghost" className="shrink-0" aria-label={t("关闭")} disabled={!!busy} onClick={() => void run(t("关闭"), "save_preferences", { acsPromoDismissed: true })}>
+            <X />
+          </Button>
+        </CardContent>
+      </Card>
     ) : null}
   </div>;
 }
