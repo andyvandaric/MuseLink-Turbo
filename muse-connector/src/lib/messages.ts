@@ -1236,6 +1236,12 @@ export const english = {
   "需要为此 Tailnet 开启 Funnel 授权才能继续连接": "Funnel authorization must be enabled for this tailnet to continue connecting",
   "打开授权页面": "Open the authorization page",
   "重新检查": "Check again",
+  "连接诊断": "Connection diagnostics",
+  "复制连接诊断": "Copy connection diagnostics",
+  "连接诊断已复制": "Connection diagnostics copied",
+  "通过": "Passed",
+  "未通过": "Failed",
+  "检查中": "Checking",
 } as const;
 
 export const japanese: Record<keyof typeof english, string> = {
@@ -2476,6 +2482,12 @@ export const japanese: Record<keyof typeof english, string> = {
   "需要为此 Tailnet 开启 Funnel 授权才能继续连接": "接続を続けるには、この Tailnet で Funnel の認可を有効にする必要があります",
   "打开授权页面": "認証ページを開く",
   "重新检查": "再確認",
+  "连接诊断": "接続診断",
+  "复制连接诊断": "接続診断をコピー",
+  "连接诊断已复制": "接続診断をコピーしました",
+  "通过": "合格",
+  "未通过": "不合格",
+  "检查中": "確認中",
 };
 
 export const korean: Record<keyof typeof english, string> = {
@@ -3716,4 +3728,10 @@ export const korean: Record<keyof typeof english, string> = {
   "需要为此 Tailnet 开启 Funnel 授权才能继续连接": "연결을 계속하려면 이 Tailnet에서 Funnel 승인을 활성화해야 합니다",
   "打开授权页面": "인증 페이지 열기",
   "重新检查": "다시 확인",
+  "连接诊断": "연결 진단",
+  "复制连接诊断": "연결 진단 복사",
+  "连接诊断已复制": "연결 진단이 복사되었습니다",
+  "通过": "통과",
+  "未通过": "실패",
+  "检查中": "확인 중",
 };
