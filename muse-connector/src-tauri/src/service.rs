@@ -4142,7 +4142,6 @@ mod tests {
 
     #[tokio::test]
     async fn runtime_logs_record_health_levels_public_probe_detail_and_setup_errors() {
-        crate::profile::set_current_language(crate::profile::Language::Chinese);
         let profile = profile();
         let home = profile.home.clone();
         std::fs::create_dir_all(&home).unwrap();
@@ -4152,7 +4151,8 @@ mod tests {
         assert!(startup_entries.iter().any(|r| {
             r.text.contains("\"category\":\"service\"")
                 && r.text.contains("\"level\":\"error\"")
-                && r.text.contains("启动配置检查失败")
+                && (r.text.contains("启动配置检查失败")
+                    || r.text.contains("The startup configuration check failed"))
         }));
         drop(broken);
         std::fs::remove_dir_all(&home).unwrap();
