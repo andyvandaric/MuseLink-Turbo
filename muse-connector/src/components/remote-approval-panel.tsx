@@ -121,7 +121,7 @@ export default function RemoteApprovalPanel({
   const busy = !!bridge.busy;
   const isDev = snapshot.profile === "development";
   const hostDeviceName =
-    snapshot.desktop.device_name?.trim() || snapshot.suggested_device_name?.trim() || "MuseLink";
+    snapshot.desktop.device_name?.trim() || snapshot.suggested_device_name?.trim() || "MuseLink Turbo";
   const origin = publicAddress(snapshot);
   const approvalUrl = origin
     ? `${origin.replace(/\/+$/, "")}/approval`
