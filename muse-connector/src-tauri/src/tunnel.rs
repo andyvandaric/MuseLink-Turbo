@@ -63,6 +63,20 @@ impl Default for TunnelStatus {
         }
     }
 }
+/// Doctor (A1): the Tailscale backend login state, kept distinct from
+/// the coarse online boolean so the UI can tell "not signed in" apart
+/// from "daemon stopped" and "signed in but offline".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum LoginState {
+    Running,
+    NeedsLogin,
+    NeedsMachineAuth,
+    Stopped,
+    #[default]
+    Unknown,
+}
+
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct TunnelObservation {
     pub cloudflare_diagnostic: Option<CloudflareDiagnostic>,
@@ -79,6 +93,13 @@ pub struct TunnelObservation {
     /// observe() folds it into the note so the GUI states plainly that a
     /// relocation happened and which port is actually serving.
     pub relocated_from: Option<u16>,
+    /// Doctor (A1): login state from the status JSON's BackendState.
+    #[serde(default)]
+    pub login_state: LoginState,
+    /// Doctor (A1): the one-time login/authorization URL from the status
+    /// JSON's AuthURL, when the backend offers one.
+    #[serde(default)]
+    pub auth_url: Option<String>,
 }
 
 impl TunnelObservation {
@@ -96,6 +117,8 @@ impl TunnelObservation {
             ),
             effective_https_port: None,
             relocated_from: None,
+            login_state: LoginState::Unknown,
+            auth_url: None,
         }
     }
 }
@@ -974,6 +997,8 @@ impl TunnelManager {
                     url,
                     effective_https_port: None,
                     relocated_from: None,
+                    login_state: LoginState::Unknown,
+                    auth_url: None,
                     note: if ready {
                         msg_for(
                             lang,
@@ -1267,13 +1292,31 @@ async fn observe_tailscale_mode(
         ),
     )?;
     let online = node["BackendState"] == "Running" && node["Self"]["Online"] == true;
-    Ok(evaluate_tailscale_status(
-        &cfg,
-        online,
-        port,
-        https_port,
-        require_funnel,
-    ))
+    let (login_state, auth_url) = login_state_from_node(&node);
+    let mut observation = evaluate_tailscale_status(&cfg, online, port, https_port, require_funnel);
+    observation.login_state = login_state;
+    observation.auth_url = auth_url;
+    Ok(observation)
+}
+
+/// Doctor (A1): map the status JSON's BackendState onto the login state
+/// the UI presents, and lift the one-time AuthURL when the backend
+/// offers one. Pure extraction from a payload the app already fetches.
+fn login_state_from_node(node: &Value) -> (LoginState, Option<String>) {
+    let state = match node.get("BackendState").and_then(Value::as_str) {
+        Some("Running") => LoginState::Running,
+        Some("NeedsLogin") => LoginState::NeedsLogin,
+        Some("NeedsMachineAuth") => LoginState::NeedsMachineAuth,
+        Some("Stopped") | Some("NoState") => LoginState::Stopped,
+        _ => LoginState::Unknown,
+    };
+    let auth_url = node
+        .get("AuthURL")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|url| !url.is_empty())
+        .map(str::to_owned);
+    (state, auth_url)
 }
 
 fn evaluate_tailscale_status(
@@ -1298,6 +1341,8 @@ fn evaluate_tailscale_status(
             url,
             effective_https_port: None,
             relocated_from: None,
+            login_state: LoginState::Unknown,
+            auth_url: None,
             note: if !online {
                 msg(
                     "Tailscale 节点未在线",
@@ -1344,6 +1389,8 @@ fn evaluate_tailscale_status(
             url,
             effective_https_port: None,
             relocated_from: None,
+            login_state: LoginState::Unknown,
+            auth_url: None,
             note: if !online {
                 msg(
                     "Tailscale 节点未在线",
@@ -1715,6 +1762,8 @@ mod tests {
             note: "The tunnel is configured; the public origin is not verified yet".into(),
             effective_https_port: None,
             relocated_from: None,
+            login_state: LoginState::Unknown,
+            auth_url: None,
         };
         manager.apply_relocation_note(&mut observation, Language::English);
         assert_eq!(observation.relocated_from, Some(443));
@@ -2458,5 +2507,32 @@ exec /bin/sleep 15
         assert_eq!(manager.stop().await.unwrap(), TunnelStopOutcome::Stopped);
         assert_eq!(writes.lock().unwrap().len(), 2);
         std::fs::remove_dir_all(profile.home).unwrap();
+    }
+
+    #[test]
+    fn login_state_maps_backend_states() {
+        let node = serde_json::json!({"BackendState": "Running", "Self": {"Online": true}});
+        assert_eq!(login_state_from_node(&node), (LoginState::Running, None));
+        let node = serde_json::json!({"BackendState": "Stopped"});
+        assert_eq!(login_state_from_node(&node).0, LoginState::Stopped);
+        let node = serde_json::json!({"BackendState": "NeedsMachineAuth"});
+        assert_eq!(login_state_from_node(&node).0, LoginState::NeedsMachineAuth);
+        let node = serde_json::json!({"BackendState": "SomethingNew"});
+        assert_eq!(login_state_from_node(&node).0, LoginState::Unknown);
+        let node = serde_json::json!({});
+        assert_eq!(login_state_from_node(&node).0, LoginState::Unknown);
+    }
+
+    #[test]
+    fn login_state_lifts_the_one_time_auth_url() {
+        let node = serde_json::json!({
+            "BackendState": "NeedsLogin",
+            "AuthURL": "https://login.tailscale.com/a/abc123"
+        });
+        let (state, url) = login_state_from_node(&node);
+        assert_eq!(state, LoginState::NeedsLogin);
+        assert_eq!(url.as_deref(), Some("https://login.tailscale.com/a/abc123"));
+        let node = serde_json::json!({"BackendState": "NeedsLogin", "AuthURL": "  "});
+        assert_eq!(login_state_from_node(&node).1, None);
     }
 }

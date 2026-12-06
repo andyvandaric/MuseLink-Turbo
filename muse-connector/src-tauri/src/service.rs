@@ -3382,6 +3382,8 @@ mod tests {
             note: "configured".into(),
             effective_https_port: None,
             relocated_from: None,
+            login_state: crate::tunnel::LoginState::Unknown,
+            auth_url: None,
         };
         controller.publish(
             Health::Up,
@@ -3446,6 +3448,8 @@ mod tests {
             note: "configured".into(),
             effective_https_port: None,
             relocated_from: None,
+            login_state: crate::tunnel::LoginState::Unknown,
+            auth_url: None,
         };
         controller.publish(
             Health::Up,
