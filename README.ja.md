@@ -31,7 +31,7 @@
 
 <p align="center">
   <a href="README.zh-CN.md">简体中文</a> · <a href="README.md">English</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> ·
-  <a href="https://github.com/Aenvo/MuseLink/releases/latest">最新版をダウンロード</a> ·
+  <a href="https://github.com/andyvandaric/MuseLink-Turbo/releases/latest">最新版をダウンロード</a> ·
   <a href="#クイックスタート">クイックスタート</a> · <a href="#ソースからビルド">ソースからビルド</a> ·
   <a href="CHANGELOG.ja.md">変更履歴</a>
 </p>
@@ -146,7 +146,7 @@ curl -fsSL https://raw.githubusercontent.com/andyvandaric/MuseLink-Turbo/main/in
 
 スクリプトはこの fork の最新リリースをダウンロードし、その `SHA256SUMS.txt` で SHA256 を検証してからインストールします。正直な注記: Windows バイナリは未署名のため、初回実行時に SmartScreen の警告が出る場合があります。macOS ビルドは adhoc 署名で公証されていません — インストーラが隔離フラグを除去するため、そのまま開けます。
 
-[GitHub Releases](https://github.com/Aenvo/MuseLink/releases/latest) から Windows x64、Linux x64、または macOS Universal（Apple Silicon・Intel 両対応）ビルドを選択してください（Windows 版には WebView2 が必要です）。
+[GitHub Releases](https://github.com/andyvandaric/MuseLink-Turbo/releases/latest) から Windows x64、Linux x64、または macOS Universal（Apple Silicon・Intel 両対応）ビルドを選択してください（Windows 版には WebView2 が必要です）。
 
 | 配布形式 | ダウンロードと起動 |
 | --- | --- |

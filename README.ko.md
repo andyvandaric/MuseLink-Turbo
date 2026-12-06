@@ -31,7 +31,7 @@
 
 <p align="center">
   <a href="README.zh-CN.md">简体中文</a> · <a href="README.md">English</a> · <a href="README.ja.md">日本語</a> · <strong>한국어</strong> ·
-  <a href="https://github.com/Aenvo/MuseLink/releases/latest">최신 버전 다운로드</a> ·
+  <a href="https://github.com/andyvandaric/MuseLink-Turbo/releases/latest">최신 버전 다운로드</a> ·
   <a href="#빠른-시작">빠른 시작</a> · <a href="#소스에서-빌드">소스에서 빌드</a> ·
   <a href="CHANGELOG.ko.md">변경 로그</a>
 </p>
@@ -146,7 +146,7 @@ curl -fsSL https://raw.githubusercontent.com/andyvandaric/MuseLink-Turbo/main/in
 
 스크립트는 이 fork의 최신 릴리스를 다운로드하고 해당 릴리스의 `SHA256SUMS.txt`로 SHA256을 검증한 뒤 설치합니다. 정직한 안내: Windows 바이너리는 서명되지 않아 첫 실행 시 SmartScreen 경고가 표시될 수 있습니다. macOS 빌드는 adhoc 서명이며 공증을 받지 않았습니다 — 설치 스크립트가 격리 플래그를 제거하므로 바로 열 수 있습니다.
 
-[GitHub Releases](https://github.com/Aenvo/MuseLink/releases/latest)에서 Windows x64, Linux x64, 또는 macOS Universal(Apple Silicon 및 Intel) 빌드를 선택해 다운로드하세요(Windows 빌드는 WebView2가 필요합니다).
+[GitHub Releases](https://github.com/andyvandaric/MuseLink-Turbo/releases/latest)에서 Windows x64, Linux x64, 또는 macOS Universal(Apple Silicon 및 Intel) 빌드를 선택해 다운로드하세요(Windows 빌드는 WebView2가 필요합니다).
 
 | 배포 형식 | 다운로드 및 실행 |
 | --- | --- |

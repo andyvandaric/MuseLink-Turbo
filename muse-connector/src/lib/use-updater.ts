@@ -10,7 +10,7 @@ import {
   type UpdaterVisualPhase,
 } from "@/lib/updater-schedule";
 
-export const RELEASES_URL = "https://github.com/Aenvo/MuseLink/releases/latest";
+export const RELEASES_URL = "https://github.com/andyvandaric/MuseLink-Turbo/releases/latest";
 
 export interface UpdateCheckResult {
   configured: boolean;
