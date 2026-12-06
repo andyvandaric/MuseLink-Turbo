@@ -2,9 +2,43 @@
   <img src="assets/muselink-logo.png" alt="MuseLink 应用图标" width="128">
 </p>
 
-<h1 align="center">MuseLink · Muse连接器</h1>
+<h1 align="center">MuseLink-Turbo：Muse 远程与多设备连接器</h1>
 
-> **关于本项目 / About**：本仓库是 [MuseLink](https://github.com/Aenvo/MuseLink) 的一个分支（fork），由 [andyvandaric](https://github.com/andyvandaric) 维护，并在此基础上继续开发。原项目由 Aenvo 创建，采用 MIT 许可证发布；本分支同样遵循 MIT 许可证——Copyright (c) 2026 Aenvo，完整许可证文本见仓库根目录 `LICENSE`。
+**MuseLink-Turbo** 是本分支的所在地：一个为长时间运行的 Muse 代理工作而独立维护的 MuseLink 版本，在 [andyvandaric/MuseLink-Turbo](https://github.com/andyvandaric/MuseLink-Turbo) 公开开发，构建发布在本分支的[发布页](https://github.com/andyvandaric/MuseLink-Turbo/releases)。
+
+MuseLink 最初由 Aenvo 创建，采用 MIT 许可证发布。本分支独立维护，与 Aenvo 无隶属关系，也未获得其背书。
+
+## TL;DR
+
+MuseLink-Turbo 是 MuseLink 的一个分支，它把 Muse 连接到你自己的 Windows、Linux 和 macOS 电脑上，然后退到幕后。可信的 Muse 令牌可以持有**持久的 Turbo 授权**（不必每个任务都点一次批准），每个令牌带有自己的**执行模式**（沙箱或完全访问，与 Turbo 相互独立），**Preprod 预发布配置**则让你在正式安装旁边并行测试。其余一切（连接端点、目录授权范围、审批台）都与上游 MuseLink 保持一致。
+
+**下载：**[最新分支版本](https://github.com/andyvandaric/MuseLink-Turbo/releases/latest) · **第一次看？**从[指南系列](https://uikode.com/blog/muselink-turbo-ai-agents-on-your-own-machine/)开始（英文）。
+
+## 为什么要有 MuseLink-Turbo
+
+上游 MuseLink 已经解决了最难的部分：在 Muse 与你自己的电脑之间建立一条安全、范围受控、可审计的连接。如果你每次只让代理工作几分钟，它已经足够。
+
+Turbo 面向的是另一种用法：连续工作数小时的代理。当一个 Muse 会话在你的机器上跑一个漫长的构建、测试、修复循环时，上游的两个默认设置开始碍事。每个命令都要等人工点一次批准，人一离开循环就停摆；而沙箱决策是按安装一刀切，真实工作却混合着需要谨慎沙箱的任务和确实需要完整机器权限的任务。
+
+所以这个分支只改三件事，其余全部保持上游：
+
+- **Turbo 是持久授权，不是一个更长的计时器。**你批准一个令牌一次，授权跨重启和暂停一直有效，直到你亲自撤销；它批准的每个命令都带审计标记，日志里仍然能看清谁运行了什么。
+- **批准与沙箱是两个独立的轴。**Turbo 决定*任务能否不问就运行*；执行模式决定*它如何运行*：在写入受限的沙箱里，还是完全访问。一个令牌可以是 Turbo + 沙箱（快，但仍受约束），也可以是人工批准 + 完全访问（每个任务都问，但不设沙箱）。四种组合真正独立。
+- **Preprod 是一等配置。**长期运行的代理环境需要一个行为与生产一致、又不触碰生产环境的测试实例，所以本分支内置独立配置：自己的运行目录和单实例键，走同一条代码路径。
+
+完整的故事（含截图和每个默认设置背后的理由）在下面的指南系列里，从 [MuseLink-Turbo: AI agents on your own machine](https://uikode.com/blog/muselink-turbo-ai-agents-on-your-own-machine/) 开始（英文；印尼语版：[MuseLink-Turbo: agen AI di mesin sendiri](https://uikode.com/id/blog/muselink-turbo-agen-ai-di-mesin-sendiri/)）。
+
+## 指南
+
+完整的 MuseLink-Turbo 指南系列发布在 UIKode 博客（英文与印尼语）：
+
+**Start here:** [MuseLink-Turbo: AI agents on your own machine](https://uikode.com/blog/muselink-turbo-ai-agents-on-your-own-machine/) · [Bahasa Indonesia](https://uikode.com/id/blog/muselink-turbo-agen-ai-di-mesin-sendiri/)
+
+1. [How to install MuseLink-Turbo](https://uikode.com/blog/how-to-install-muselink-turbo/) · [Cara install MuseLink-Turbo](https://uikode.com/id/blog/cara-install-muselink-turbo/)
+2. [How to configure MuseLink-Turbo](https://uikode.com/blog/how-to-configure-muselink-turbo/) · [Cara mengatur config MuseLink-Turbo](https://uikode.com/id/blog/cara-mengatur-config-muselink-turbo/)
+3. [How to connect MuseLink-Turbo to Muse](https://uikode.com/blog/how-to-connect-muselink-turbo-to-muse/) · [Cara menyambungkan MuseLink-Turbo ke Muse](https://uikode.com/id/blog/cara-menyambungkan-muselink-turbo-ke-muse/)
+4. [The mode matrix: Sandboxed, Turbo, Full Access](https://uikode.com/blog/muselink-turbo-mode-matrix-sandboxed-turbo-full-access/) · [Matriks mode MuseLink-Turbo](https://uikode.com/id/blog/matriks-mode-muselink-turbo-sandboxed-turbo-full-access/)
+5. [How to register for Muse and get 1B tokens (Indonesia)](https://uikode.com/blog/how-to-register-muse-1b-tokens-indonesia) · [Cara daftar Muse dan dapat 1B token](https://uikode.com/id/blog/cara-daftar-muse-dapat-1b-token-indonesia/)
 
 ## 本分支新增功能
 
@@ -43,9 +77,6 @@ Full access 时会要求确认。
 ### 界面语言纯净度
 英文模式不含任何硬编码的中文字符串，并由构建时接入的纯净度检查
 守护；一处英/韩取值互换的问题已修复。
-<p align="center">
-  让 Muse 跨网络远程连接你的多台 Windows、Linux 与 macOS 电脑：按暴露面选择 Tailnet 内网或加密公网入口，按设备精准点名、支持多 Muse 独立分权与树形目录限制，在内核句柄校验下安全检索与读写授权文件，并按需在 Windows 写受限沙箱、带外隔离的跨设备远程审批台（独立 PIN）与分档限时免审批下安全执行项目命令。
-</p>
 
 <p align="center">
   <a href="README.zh-CN.md">简体中文</a> · <a href="README.md">English</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> ·
@@ -64,13 +95,13 @@ Full access 时会要求确认。
 
 ![Muse连接器概览页，显示连接状态、连接入口和文件访问趋势](assets/readme/zh-cn/overview.png)
 
-## 核心亮点
+## MuseLink 能做什么
 
-- **跨网远程直连，按暴露面选入口**：无需公网固定 IP 或端口映射，提供三种加密 HTTPS 入口——Tailscale Funnel（默认，公网可达，靠令牌鉴权）、Tailscale Serve（仅 Tailnet 内网，入口不出公网）与自有域名 Cloudflare 命名隧道（公网可达，靠令牌鉴权）。不想把入口暴露到公网，就选 Serve，入口只在自己的 Tailnet 里。两种 Tailscale 入口互不误开：Serve 模式不会接管已开启的公网 Funnel，Funnel 模式也不会把已有的 Serve 配置自动升成公网。
-- **多设备按名调度**：同时部署在家用台式机、办公笔记本、Mac 与 Linux 主机上；每台设备独立命名、独立连接器，在 Muse 中按设备名精准点名不串台，支持在线改名与回执同步。
-- **多 Muse 独立令牌与树形分权**：单台电脑可为多个 Muse 分别签发独立专用令牌（磁盘仅保存 SHA-256 哈希），按令牌独立限定操作开关与树形子目录范围，支持单令牌启停/轮换/撤销与 Muse 名称自动同步，日志与审批弹窗清晰标注来源与 Muse 备注。
-- **细粒度授权与高速传输**：支持指定文件夹或本机固定磁盘授权，默认保护凭证与敏感系统路径，经内核句柄校验防逃逸，支持快速索引搜索、大文件分片与原生二进制直传。
-- **沙箱命令、跨设备远程审批与带外零信任隔离（Windows）**：默认关闭；按需开启后可在每工作区独立 SID 的写受限沙箱内运行项目命令，并可开启完全带外隔离的跨设备独立审批台（`/approval`，默认 404），在手机或另一台电脑浏览器实时审批、设置独立高风险确认密码（PIN）、按需开启仅存内存的分档限时免审批，或 L1 一键紧急停用令牌——Muse 令牌与审批凭证严格单向隔离，即使 AI 遭遇 Prompt Injection 也无法自批或扩大授权目录。
+- **无需公网 IP 或端口转发即可远程访问**：三种加密 HTTPS 端点：Tailscale Funnel（公网、令牌鉴权）、Tailscale Serve（仅 Tailnet，端点永不离开你的 tailnet）、或你自己域名上的 Cloudflare 命名隧道。两种 Tailscale 模式永不意外串扰：Serve 拒绝接管正在工作的公网 Funnel，Funnel 拒绝把 Serve 映射自动升级为公网。
+- **多机器、多 Muse**：在台式机、笔记本、Mac 和 Linux 主机上同时运行连接器；每台设备有自己的名称和连接器，每个 Muse 有自己的令牌（仅以 SHA-256 哈希存储），各自的操作与目录范围独立，可单独撤销。
+- **范围受控的文件访问**：授权选定的目录或整块本地驱动器，凭证与系统路径默认受保护；Muse 按名快速搜索，通过操作系统校验的句柄读写文件，支持大文件分块读取与原始二进制流。
+- **受控的命令执行（Windows）**：默认关闭；启用后，命令在按工作区写入受限的沙箱中运行，遵循三级批准模型，并可选带外网页审批台（独立 PIN、仅内存的限时自动批准）。Muse 令牌无法触及审批台，被提示注入的代理也不能批准自己的命令或扩大自己的权限。
+- **桌面端控制**：合并、可筛选的访问/运行日志（可导出）、磁盘与索引管理、后台更新检查与桌面通知、托盘新版本快捷入口、应用内更新日志弹窗、静默开机启动与关闭时最小化到托盘，以及简体中文 / 英文 / 日文 / 韩文界面。
 
 ## 界面预览
 
@@ -124,19 +155,7 @@ Full access 时会要求确认。
   </tr>
 </table>
 
-以上全部截图均来自 MuseLink `v0.5.0` 界面，所用设备名、目录、地址、令牌与访问统计均为虚拟演示数据，不含任何真实环境信息。
-
-## 功能概览
-
-| 能力 | 可以做什么 |
-| --- | --- |
-| 远程安全直连 | 无需公网固定 IP 或端口转发，默认使用 Tailscale Funnel，同时支持 Tailscale Serve（仅 Tailnet 内网、不暴露公网）与 Cloudflare 命名隧道（自有域名），灵活适配云端与内网 Muse 加密访问。 |
-| 多设备协同 | 同时接入多台 Windows / Linux / macOS 电脑；每台设备拥有独立名称、连接器与专用令牌，在 Muse 中按设备名精准点名不串台，支持在线改名与回执自动同步。 |
-| 文件授权 | 选择指定文件夹及其子目录，或从本机固定磁盘中选择授权范围，默认保护凭证与敏感系统路径。 |
-| 远程文件工具 | 让 Muse 快速按文件名检索、列出目录、读取与写入文件及建目录，支持大文件分片读取与 `raw=1` 原生二进制直传。 |
-| 受控命令执行 | 默认关闭；按需开启后，让 Muse 远程在授权项目子目录内运行开发工具与受控 PowerShell/cmd，运行于每工作区独立 SID 的 Windows 写受限沙箱与三档审批体系下，并可选开启跨设备远程审批台与分档限时免审批。 |
-| 专用凭证 | 在「连接」为多个 Muse 分别创建独立专用令牌（仅落盘 SHA-256 哈希，明文一次性展示）、独立设定操作与目录子集、动态复制接入说明，支持单令牌启停/轮换/撤销与 Muse 名称自动同步，日志自动脱敏并标注调用来源。 |
-| 桌面管理 | 默认按「全部类型」合并展示访问与运行日志，支持按时间、结果、类型（全部类型 / 文件操作 / 命令执行 / 审批记录 / 访问日志 / 运行日志）与关键词检索并默认折叠连续健康探测，在「设置 → 数据」查看占用、清除/导出（JSONL/CSV）日志与管理本机索引；支持后台静默检查更新、Windows / macOS / Linux 三端原生桌面新版本通知（设置可开关）、托盘菜单新版本直达入口与同步更新日志弹窗，支持开机静默自启、关闭时最小化到托盘、退出自动回收全部托管子进程，支持简体中文 / English / 日本語 / 한국어。 |
+以上全部截图均来自 MuseLink-Turbo 界面，所用设备名、目录、地址、令牌与访问统计均为虚拟演示数据，不含任何真实环境信息。
 
 ## 下载与安装
 
@@ -281,7 +300,7 @@ pnpm -C muse-connector tauri build --bundles app --config '{"bundle":{"createUpd
 
 ## 社区
 
-本项目链接认可 [LINUX DO](https://linux.do/) 社区，并在社区分享与交流。欢迎通过 GitHub Issues 提交可公开的问题、兼容性反馈和功能建议。
+本分支独立于上游维护。欢迎通过本仓库的 [GitHub Issues](https://github.com/andyvandaric/MuseLink-Turbo/issues) 提交 MuseLink-Turbo 的问题报告、兼容性反馈和功能建议。
 
 ## 在 ACS 中使用 MuseLink
 
@@ -290,6 +309,14 @@ MuseLink 是 **ACS（Agentic Config Suites）** 所使用的连接层，
 如需在 MuseLink 之上运行代理团队，请参阅 ACS：
 **https://uikode.com/acs**
 
+### 在 MuseLink 上运行代理团队？
+
+MuseLink-Turbo 是连接层。**ACS（Agentic Config Suites）** 是围绕它构建的托管多代理系统：一支有名字、有角色、有记忆和工作流的 AI 角色团队，为你直接在你的机器上完成配置。每位 ACS 购买者都获得托管式配置和 ACS 团队的 WhatsApp 支持。
+
+**了解 ACS：[uikode.com/acs](https://uikode.com/acs)**
+
 ## 许可证与致谢
 
 本项目采用 [MIT License](./LICENSE) 开源。旧版文件接口基于 [muse-file-bridge](https://github.com/TTNAN/muse-file-bridge) v0.3 协议；第三方许可与随包组件声明见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
+
+本分支基于 Aenvo 的 [MuseLink](https://github.com/Aenvo/MuseLink)（MIT 许可证，Copyright (c) 2026 Aenvo）。

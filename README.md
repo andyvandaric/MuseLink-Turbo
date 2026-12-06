@@ -2,11 +2,43 @@
   <img src="assets/muselink-logo.png" alt="MuseLink app icon" width="128">
 </p>
 
-<h1 align="center">MuseLink — Remote &amp; Multi-Device Connector for Muse</h1>
+<h1 align="center">MuseLink-Turbo: Remote &amp; Multi-Device Connector for Muse</h1>
 
-Unofficial community fork. MuseLink-Turbo is an unofficial community fork of Aenvo/MuseLink (https://github.com/Aenvo/MuseLink). It is maintained independently by the MuseLink-Turbo fork maintainers and is not affiliated with or endorsed by Aenvo. For the canonical project, see the upstream repository.
+**MuseLink-Turbo** is where this fork lives: an independently maintained version of MuseLink for long-running Muse work, developed in the open at [andyvandaric/MuseLink-Turbo](https://github.com/andyvandaric/MuseLink-Turbo), with its own builds on the [fork releases page](https://github.com/andyvandaric/MuseLink-Turbo/releases).
 
-> **About this project**: This repository is a **fork** of [MuseLink](https://github.com/Aenvo/MuseLink), maintained by [andyvandaric](https://github.com/andyvandaric) and developed further from it. The original project was created by Aenvo and is released under the MIT License; this fork is likewise provided under the MIT License — Copyright (c) 2026 Aenvo. The full license text is in `LICENSE` at the repository root.
+MuseLink was originally created by Aenvo and released under the MIT License. This fork is maintained independently and is not affiliated with or endorsed by Aenvo.
+
+## TL;DR
+
+MuseLink-Turbo is a fork of MuseLink that connects Muse to your own Windows, Linux, and macOS machines, and then gets out of the way. A trusted Muse token can hold a **persistent Turbo grant** (no approval prompt on every job), each token carries its own **exec mode** (Sandboxed or Full access, independent of Turbo), and a separate **preprod profile** lets you test beside your live install. Everything else (endpoints, folder scoping, the approval console) works the way upstream MuseLink does.
+
+**Download:** [latest fork release](https://github.com/andyvandaric/MuseLink-Turbo/releases/latest) · **New here?** Start with the [guide series](https://uikode.com/blog/muselink-turbo-ai-agents-on-your-own-machine/).
+
+## Why MuseLink-Turbo exists
+
+Upstream MuseLink already solves the hard part: a safe, scoped, auditable connection between Muse and your own computers. If you run an agent for a few minutes at a time, it is all you need.
+
+Turbo exists for the other pattern: agents that work for hours. When a Muse session runs a long build-test-fix loop on your machine, two upstream defaults start to bite. Every command waits for a human approval click, so the loop stalls whenever you step away. And the sandbox decision is all-or-nothing per install, while real work mixes careful, sandboxed jobs with jobs that legitimately need the full machine.
+
+So this fork changes exactly three things, and keeps everything else upstream:
+
+- **Turbo is a persistent grant, not a longer timer.** You approve a token once; the grant survives restarts and pauses until you revoke it, and every command it approves is audit-tagged, so the log still shows who ran what.
+- **Approval and sandbox are two separate axes.** Turbo decides *whether a job may run without asking*; exec mode decides *how it runs*: inside the write-restricted sandbox, or with full access. A token can be Turbo + Sandboxed (fast, still contained) or manual-approval + Full access (every job asked, none contained). The four combinations are genuinely independent.
+- **Preprod is a first-class profile.** Long-running agent setups need a test instance that behaves like production without touching it, so the fork ships a separate profile with its own home and instance key, on the same code path.
+
+The full story, with screenshots and the reasoning behind each default, is in the guide series below, starting with [MuseLink-Turbo: AI agents on your own machine](https://uikode.com/blog/muselink-turbo-ai-agents-on-your-own-machine/).
+
+## Guides
+
+The complete MuseLink-Turbo guide series lives on the UIKode blog (English and Indonesian):
+
+**Start here:** [MuseLink-Turbo: AI agents on your own machine](https://uikode.com/blog/muselink-turbo-ai-agents-on-your-own-machine/) · [Bahasa Indonesia](https://uikode.com/id/blog/muselink-turbo-agen-ai-di-mesin-sendiri/)
+
+1. [How to install MuseLink-Turbo](https://uikode.com/blog/how-to-install-muselink-turbo/) · [Cara install MuseLink-Turbo](https://uikode.com/id/blog/cara-install-muselink-turbo/)
+2. [How to configure MuseLink-Turbo](https://uikode.com/blog/how-to-configure-muselink-turbo/) · [Cara mengatur config MuseLink-Turbo](https://uikode.com/id/blog/cara-mengatur-config-muselink-turbo/)
+3. [How to connect MuseLink-Turbo to Muse](https://uikode.com/blog/how-to-connect-muselink-turbo-to-muse/) · [Cara menyambungkan MuseLink-Turbo ke Muse](https://uikode.com/id/blog/cara-menyambungkan-muselink-turbo-ke-muse/)
+4. [The mode matrix: Sandboxed, Turbo, Full Access](https://uikode.com/blog/muselink-turbo-mode-matrix-sandboxed-turbo-full-access/) · [Matriks mode MuseLink-Turbo](https://uikode.com/id/blog/matriks-mode-muselink-turbo-sandboxed-turbo-full-access/)
+5. [How to register for Muse and get 1B tokens (Indonesia)](https://uikode.com/blog/how-to-register-muse-1b-tokens-indonesia) · [Cara daftar Muse dan dapat 1B token](https://uikode.com/id/blog/cara-daftar-muse-dapat-1b-token-indonesia/)
 
 ## Features added by this fork
 
@@ -53,9 +85,6 @@ keep working with no reconfiguration.
 English mode ships with no hard-coded Chinese strings, guarded by a
 build-wired purity check; a swapped English/Korean value pair is
 fixed.
-<p align="center">
-  Remotely connect Muse to your Windows, Linux, and macOS computers from anywhere: choose Tailnet-only private or encrypted public HTTPS endpoints, target devices by name, scope multiple Muses with per-token operations and folder trees, safely search, read, and write files via OS-verified handles, and optionally run Windows commands inside a write-restricted sandbox with an out-of-band cross-device approval console, independent PIN, and memory-only timed auto-approve.
-</p>
 
 <p align="center">
   <a href="README.zh-CN.md">简体中文</a> · <a href="README.md">English</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> ·
@@ -74,13 +103,13 @@ fixed.
 
 ![MuseLink overview with Turbo mode active banner, connection status, and the file activity session chart](assets/readme/en/overview.png)
 
-## Key highlights
+## What MuseLink does
 
-- **Remote access from anywhere, choose by exposure**: No static public IP or port forwarding needed—three encrypted HTTPS endpoints: Tailscale Funnel (default; publicly reachable, token-authenticated), Tailscale Serve (Tailnet-only; the endpoint never leaves your tailnet), or a Cloudflare named tunnel on your own domain (publicly reachable, token-authenticated). If you don't want the endpoint exposed to the public internet, choose Serve. The two Tailscale modes never cross over by accident: Serve mode refuses to take over an active public Funnel, and Funnel mode refuses to auto-upgrade an existing Serve mapping to public.
-- **Multi-device orchestration**: Deploy on your home desktop, work laptop, Mac, and Linux hosts at the same time. Each computer gets its own device name and connector so you can target a specific device by name without cross-device mix-ups, with synced rename confirmation.
-- **Multi-Muse tokens & folder-tree scoping**: Issue separate tokens for multiple Muses on one host (stored on disk as SHA-256 hashes only), scope per-token operations and authorized folder/subfolder trees, toggle/rotate/revoke individually, sync Muse names automatically, and verify caller identity with AI-immutable Muse notes in logs and approvals.
-- **Scoped file access & fast transfer**: Authorize selected folders or local fixed drives with built-in credential and system-path protection, OS handle verification against path escape, fast indexed search, chunked large-file reads, and raw binary streaming.
-- **Sandboxed commands, cross-device remote approval & out-of-band isolation (Windows)**: Off by default; when enabled, Muse runs project commands inside a per-workspace write-restricted sandbox and you can optionally enable an out-of-band Remote Approval Console (`/approval`, 404 by default) from another computer or phone browser with an independent high-risk PIN, memory-only tiered timed auto-approve, and L1 emergency token disable—Muse tokens and approval sessions are strictly isolated so even a prompt-injected AI cannot self-approve or expand authorized folders.
+- **Remote access without a public IP or port forwarding**: three encrypted HTTPS endpoints: Tailscale Funnel (public, token-authenticated), Tailscale Serve (Tailnet-only; the endpoint never leaves your tailnet), or a Cloudflare named tunnel on your own domain. The Tailscale modes never cross over by accident: Serve refuses to take over an active public Funnel, and Funnel refuses to auto-upgrade a Serve mapping.
+- **Many machines, many Muses**: run the connector on your desktop, laptop, Mac, and Linux hosts at once; each device has its own name and connector, and each Muse gets its own token (stored as a SHA-256 hash) with its own operations and folder-tree scope, revocable independently.
+- **Scoped file access**: authorize selected folders or whole local drives, with credential and system paths protected by default; Muse searches by name, reads and writes through OS-verified handles, with chunked large-file reads and raw binary streaming.
+- **Controlled command execution (Windows)**: off by default; when enabled, commands run in a per-workspace write-restricted sandbox under a 3-tier approval model, with an optional out-of-band web approval console (independent PIN, memory-only timed auto-approve) that Muse tokens cannot reach. A prompt-injected agent cannot approve its own commands or widen its own access.
+- **Desktop controls**: merged, filterable access/runtime logs with export, disk and index management, background update checks with desktop notifications, a tray shortcut for new versions, in-app changelog modals, silent startup launch and minimize-to-tray, and a Simplified Chinese / English / Japanese / Korean UI.
 
 ## App preview
 
@@ -134,19 +163,7 @@ No client app is needed on your phone or second computer—open the target host'
   </tr>
 </table>
 
-All screenshots above are captured from MuseLink `v0.5.0` using synthetic demo device names, folders, URLs, tokens, and activity stats—no real environment data is included.
-
-## Features
-
-| Feature | What it does |
-| --- | --- |
-| Remote secure connection | No static public IP or port forwarding required—uses Tailscale Funnel by default, and also supports Tailscale Serve (Tailnet-only, not exposed publicly) and Cloudflare named tunnels on your own domain for encrypted Muse access. |
-| Multi-device collaboration | Connect multiple Windows, Linux, and macOS computers at once; each device has its own name, connector, and dedicated token so you can address it by name in Muse without mix-ups, with online rename and confirmation sync. |
-| File permissions | Authorize selected folders and their subfolders, or choose from local fixed drives, with built-in protection for credentials and sensitive system paths. |
-| Remote file tools | Let Muse search rapidly by file name, list folders, read and write files, and create folders, with chunked large-file reads and `raw=1` raw binary streaming. |
-| Controlled command execution | Off by default; when enabled, lets Muse remotely run developer tools and controlled PowerShell/cmd inside authorized project subfolders under a per-workspace Windows write-restricted sandbox, 3-tier approvals, and optional cross-device remote approval & tiered timed auto-approve. |
-| Dedicated tokens | Issue separate tokens for multiple Muses under **Connection** (stored as SHA-256 hashes only with one-time reveal), scope per-token operations and folders, copy tailored setup instructions, toggle/rotate/revoke individually, sync Muse names automatically, and audit caller sources with automatic token redaction. |
-| Desktop controls | Access and runtime logs are shown merged under **All types** by default; filter and search by time, result, type (All types / File operations / Command execution / Approval records / Access logs / Runtime logs), and keyword, with consecutive health probes folded by default; inspect disk usage, clear or export logs (`JSONL`/`CSV`), and manage the local file index under **Settings → Data**; supports silent background update checks, native desktop new-version notifications on Windows / macOS / Linux (toggleable in Settings), a tray-menu new-version shortcut, synced in-app changelog/release-notes modals, silent launch at startup, configurable minimize-to-tray on close, clean child-process teardown on exit, and Simplified Chinese / English / Japanese / Korean UI. |
+All screenshots above are captured from MuseLink-Turbo using synthetic demo device names, folders, URLs, tokens, and activity stats—no real environment data is included.
 
 ## Download and install
 
@@ -291,7 +308,7 @@ The app bundle is written to `muse-connector/src-tauri/target/release/bundle/mac
 
 ## Community
 
-This project links to and recognizes the [LINUX DO](https://linux.do/) community, where it is shared and discussed. Public bug reports, compatibility feedback, and feature suggestions are welcome through GitHub Issues.
+This fork is maintained independently of upstream. Bug reports, compatibility feedback, and feature suggestions for MuseLink-Turbo are welcome through this repository's [GitHub Issues](https://github.com/andyvandaric/MuseLink-Turbo/issues).
 
 ## Using MuseLink with ACS
 
@@ -300,6 +317,14 @@ to give AI agents a controlled, auditable path to your own machines.
 If you run agent teams on top of MuseLink, see ACS:
 **https://uikode.com/acs**
 
+### Running an agent team on MuseLink?
+
+MuseLink-Turbo is the connector. **ACS (Agentic Config Suites)** is the managed multi-agent system built around it: a fleet of named AI personas with roles, memory, and workflows, set up on your machines for you. Every ACS buyer gets a managed setup and WhatsApp support from the ACS team.
+
+**Meet ACS: [uikode.com/acs](https://uikode.com/acs)**
+
 ## License and acknowledgments
 
 MuseLink is open-sourced under the [MIT License](./LICENSE). The legacy file API is based on the [muse-file-bridge](https://github.com/TTNAN/muse-file-bridge) v0.3 protocol. See [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) for third-party licenses and bundled binary notices.
+
+This fork is based on [MuseLink](https://github.com/Aenvo/MuseLink) by Aenvo (MIT License, Copyright (c) 2026 Aenvo).
