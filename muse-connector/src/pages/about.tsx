@@ -10,8 +10,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { formatBytes } from "@/lib/use-bridge";
 import type { UpdaterModel } from "@/lib/use-updater";
 
-const githubRepositoryUrl = "https://github.com/Aenvo/MuseLink";
-const invoXUrl = "https://x.com/Invouxly";
+const githubRepositoryUrl = "https://github.com/andyvandaric/MuseLink-Turbo";
+const maintainerUrl = "https://github.com/andyvandaric";
 
 export default function About({
   version,
@@ -37,9 +37,9 @@ export default function About({
     }
   };
 
-  const openInvoX = async () => {
+  const openMaintainer = async () => {
     try {
-      await openUrl(invoXUrl);
+      await openUrl(maintainerUrl);
     } catch {
       onError(t("无法打开外部链接，请稍后重试。"));
     }
@@ -164,16 +164,16 @@ export default function About({
               <>
                 {before}
                 <a
-                  href={invoXUrl}
+                  href={maintainerUrl}
                   target="_blank"
                   rel="noreferrer"
                   className="cursor-pointer text-link-accent underline underline-offset-2 transition-opacity hover:opacity-85"
                   onClick={(event) => {
                     event.preventDefault();
-                    void openInvoX();
+                    void openMaintainer();
                   }}
                 >
-                  Invo
+                  andyvandaric
                 </a>
                 {after}
               </>

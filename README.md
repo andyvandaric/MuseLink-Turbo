@@ -59,7 +59,7 @@ fixed.
 
 <p align="center">
   <a href="README.zh-CN.md">简体中文</a> · <a href="README.md">English</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> ·
-  <a href="https://github.com/Aenvo/MuseLink/releases/latest">Download latest</a> ·
+  <a href="https://github.com/andyvandaric/MuseLink-Turbo/releases/latest">Download latest</a> ·
   <a href="#quick-start">Quick start</a> · <a href="#build-from-source">Build from source</a> ·
   <a href="CHANGELOG.en.md">Changelog</a>
 </p>
@@ -174,7 +174,7 @@ curl -fsSL https://raw.githubusercontent.com/andyvandaric/MuseLink-Turbo/main/in
 
 The scripts download the latest fork release, verify its SHA256 against the release's `SHA256SUMS.txt`, and install it. Honest notes: the Windows binary is unsigned, so SmartScreen may warn on first run; the macOS build is adhoc-signed and not notarized — the installer removes the quarantine flag so it opens directly.
 
-Choose a Windows x64, Linux x64, or macOS Universal (Apple Silicon & Intel) build from [GitHub Releases](https://github.com/Aenvo/MuseLink/releases/latest) (Windows builds require WebView2).
+Choose a Windows x64, Linux x64, or macOS Universal (Apple Silicon & Intel) build from [GitHub Releases](https://github.com/andyvandaric/MuseLink-Turbo/releases/latest) (Windows builds require WebView2).
 
 | Build | Download and launch |
 | --- | --- |

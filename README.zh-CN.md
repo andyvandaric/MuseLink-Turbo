@@ -49,7 +49,7 @@ Full access 时会要求确认。
 
 <p align="center">
   <a href="README.zh-CN.md">简体中文</a> · <a href="README.md">English</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> ·
-  <a href="https://github.com/Aenvo/MuseLink/releases/latest">下载最新版</a> ·
+  <a href="https://github.com/andyvandaric/MuseLink-Turbo/releases/latest">下载最新版</a> ·
   <a href="#使用指南">使用指南</a> · <a href="#从源码构建">源码构建</a> ·
   <a href="CHANGELOG.md">更新日志</a>
 </p>
@@ -164,7 +164,7 @@ curl -fsSL https://raw.githubusercontent.com/andyvandaric/MuseLink-Turbo/main/in
 
 脚本会下载本 fork 的最新版本，并用该版本的 `SHA256SUMS.txt` 校验 SHA256 后再安装。诚实说明：Windows 二进制未签名，首次运行可能出现 SmartScreen 警告；macOS 构建为 adhoc 签名、未经公证——安装脚本会移除隔离标记，可直接打开。
 
-在 [GitHub Releases](https://github.com/Aenvo/MuseLink/releases/latest) 选择 Windows x64、Linux x64 或 macOS（Apple Silicon & Intel 通用版）安装文件（Windows 版本需要 WebView2）。
+在 [GitHub Releases](https://github.com/andyvandaric/MuseLink-Turbo/releases/latest) 选择 Windows x64、Linux x64 或 macOS（Apple Silicon & Intel 通用版）安装文件（Windows 版本需要 WebView2）。
 
 | 版本 | 下载与启动 |
 | --- | --- |
