@@ -104,7 +104,7 @@ export default function Connection({
       await navigator.clipboard.writeText(lines.join("\n"));
       toast.success(t("连接诊断已复制"));
     } catch {
-      toast.error(t("无法打开外部链接，请稍后重试。"));
+      toast.error(t("复制诊断失败，请重试。"));
     }
   };
   const isPreprod = s?.profile === "preprod";

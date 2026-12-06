@@ -1270,6 +1270,10 @@ export const english = {
   "此设备尚待管理员批准": "This device is awaiting admin approval",
   "隧道映射尚未建立": "The tunnel mapping is not established yet",
   "隧道映射已建立": "The tunnel mapping is established",
+  "Tailscale 未登录": "Tailscale is not signed in",
+  "设备待批准": "Device awaiting approval",
+  "Funnel 未授权": "Funnel is not authorized",
+  "复制诊断失败，请重试。": "Copying diagnostics failed. Please try again.",
 } as const;
 
 export const japanese: Record<keyof typeof english, string> = {
@@ -2544,6 +2548,10 @@ export const japanese: Record<keyof typeof english, string> = {
   "此设备尚待管理员批准": "このデバイスは管理者の承認待ちです",
   "隧道映射尚未建立": "トンネルマッピングがまだ確立されていません",
   "隧道映射已建立": "トンネルマッピングが確立されています",
+  "Tailscale 未登录": "Tailscale にログインしていません",
+  "设备待批准": "デバイスの承認待ち",
+  "Funnel 未授权": "Funnel が認可されていません",
+  "复制诊断失败，请重试。": "診断のコピーに失敗しました。もう一度お試しください。",
 };
 
 export const korean: Record<keyof typeof english, string> = {
@@ -3818,4 +3826,8 @@ export const korean: Record<keyof typeof english, string> = {
   "此设备尚待管理员批准": "이 기기는 관리자 승인을 기다리고 있습니다",
   "隧道映射尚未建立": "터널 매핑이 아직 설정되지 않았습니다",
   "隧道映射已建立": "터널 매핑이 설정되었습니다",
+  "Tailscale 未登录": "Tailscale에 로그인되어 있지 않습니다",
+  "设备待批准": "기기 승인 대기 중",
+  "Funnel 未授权": "Funnel이 승인되지 않았습니다",
+  "复制诊断失败，请重试。": "진단 복사에 실패했습니다. 다시 시도해 주세요.",
 };

@@ -12,6 +12,9 @@ export function connectionPresentation(t: Translate, snapshot: Snapshot | null, 
   if (snapshot.access_configured && !snapshot.connection_configured && !snapshot.setup_error) return { label: t("本机授权已保存"), tone: "neutral", pending: false };
   if (snapshot.setup_error || !snapshot.connection_configured) return { label: t("等待设置"), tone: "warning", pending: false };
   if (status.health === "Conflict") return { label: t("端口冲突"), tone: "error", pending: false };
+  if (status.health === "Down" && status.login_state === "needs_login") return { label: t("Tailscale 未登录"), tone: "error", pending: false };
+  if (status.health === "Down" && status.login_state === "needs_machine_auth") return { label: t("设备待批准"), tone: "error", pending: false };
+  if (status.health === "Down" && status.funnel_auth_url) return { label: t("Funnel 未授权"), tone: "error", pending: false };
   if (status.health === "Down") return { label: t("连接失败"), tone: "error", pending: false };
   if (status.health === "Degraded") return { label: t("连接需要检查"), tone: "warning", pending: false };
   if (status.health === "Paused") return { label: t("已暂停"), tone: "neutral", pending: false };
