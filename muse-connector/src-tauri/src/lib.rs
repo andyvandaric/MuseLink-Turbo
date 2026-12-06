@@ -1135,53 +1135,77 @@ async fn test_public_connection(
             "The public address is invalid",
         )
     })?;
-    let result = async {
+    let result: Result<(), (&'static str, String)> = async {
         let mut response = client
             .get(endpoint)
             .bearer_auth(&credential)
             .send()
             .await
-            .map_err(|_| {
-                pick2(
+            .map_err(|err| {
+                let msg = pick2(
                     "Tailnet 请求失败，请检查 Tailscale 登录、DNS 和证书",
                     "The tailnet request failed; check the Tailscale sign-in, DNS, and certificate",
                     "公网请求失败，请检查网络、DNS 和证书",
                     "The public request failed; check the network, DNS, and certificate",
+                );
+                (
+                    msg,
+                    format!(
+                        "stage=connect {}",
+                        summarize_public_probe_reqwest_error(&err)
+                    ),
                 )
             })?;
         if response.status() != reqwest::StatusCode::OK {
-            return Err(pick2(
+            let msg = pick2(
                 "Tailnet 入口没有返回成功健康响应",
                 "The tailnet entry did not return a successful health response",
                 "公网入口没有返回成功健康响应",
                 "The public entry did not return a successful health response",
+            );
+            return Err((
+                msg,
+                format!("stage=status http={}", response.status().as_u16()),
             ));
         }
         let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(|_| {
-            pick2(
+        while let Some(chunk) = response.chunk().await.map_err(|err| {
+            let msg = pick2(
                 "Tailnet 响应读取失败",
                 "Reading the tailnet response failed",
                 "公网响应读取失败",
                 "Reading the public response failed",
+            );
+            (
+                msg,
+                format!(
+                    "stage=read received={}B {}",
+                    bytes.len(),
+                    summarize_public_probe_reqwest_error(&err)
+                ),
             )
         })? {
             if bytes.len() + chunk.len() > 65536 {
-                return Err(pick2(
+                let msg = pick2(
                     "Tailnet 响应超出健康接口限制",
                     "The tailnet response exceeds the health endpoint limit",
                     "公网响应超出健康接口限制",
                     "The public response exceeds the health endpoint limit",
-                ));
+                );
+                return Err((msg, "stage=read payload_too_large>65536B".into()));
             }
             bytes.extend_from_slice(&chunk);
         }
         let body: Value = serde_json::from_slice(&bytes).map_err(|_| {
-            pick2(
+            let msg = pick2(
                 "Tailnet 响应不是文件服务 JSON",
                 "The tailnet response is not file-service JSON",
                 "公网响应不是文件服务 JSON",
                 "The public response is not file-service JSON",
+            );
+            (
+                msg,
+                format!("stage=json invalid_json bytes={}", bytes.len()),
             )
         })?;
         let matches_protocol = if agent_context.is_some() {
@@ -1190,11 +1214,15 @@ async fn test_public_connection(
             body["ok"] == true && body["version"] == "0.3"
         };
         if !matches_protocol {
-            return Err(pick2(
+            let msg = pick2(
                 "Tailnet 响应与文件协议不匹配",
                 "The tailnet response does not match the file protocol",
                 "公网响应与文件协议不匹配",
                 "The public response does not match the file protocol",
+            );
+            return Err((
+                msg,
+                format!("stage=protocol unexpected_payload bytes={}", bytes.len()),
             ));
         }
         Ok(())
@@ -1203,7 +1231,13 @@ async fn test_public_connection(
     if let Some((_probe_secret, probe_guard, token_version, policy)) = agent_context {
         drop(probe_guard);
         state
-            .mark_agent_public_result(&status, token_version.as_deref(), &policy, result.is_ok())
+            .mark_agent_public_result(
+                &status,
+                token_version.as_deref(),
+                &policy,
+                result.is_ok(),
+                result.as_ref().err().map(|(_, detail)| detail.as_str()),
+            )
             .await?;
         return result
             .map(|()| {
@@ -1211,7 +1245,7 @@ async fn test_public_connection(
                     "message": pick2("Muse 专用令牌的 Tailnet 验证通过", "The Muse token passed tailnet verification", "Muse 专用令牌的公网验证通过", "The Muse token passed public verification")
                 })
             })
-            ;
+            .map_err(|(msg, _)| msg.to_owned());
     }
     match result {
         Ok(()) => {
@@ -1220,15 +1254,58 @@ async fn test_public_connection(
                 true,
                 &pick2("Tailnet 健康接口已验证；仍需 Muse 来源端读写验收", "The tailnet health endpoint is verified; Muse-side read/write acceptance is still required", "公网健康接口已验证；仍需 Muse 来源端读写验收", "The public health endpoint is verified; Muse-side read/write acceptance is still required"),
             )?;
+            state.logs.runtime_event(
+                core::audit::RuntimeLogCategory::Health,
+                "info",
+                "入口健康检查已通过（旧版 /api）",
+            );
             Ok(json!({
                 "message": pick2("Tailnet 健康接口验证通过，尚未代替 Muse 读写验收", "The tailnet health endpoint passed verification; this does not replace Muse read/write acceptance", "公网健康接口验证通过，尚未代替 Muse 读写验收", "The public health endpoint passed verification; this does not replace Muse read/write acceptance")
             }))
         }
-        Err(e) => {
-            state.mark_public_result(&status, false, &e)?;
-            Err(e)
+        Err((msg, detail)) => {
+            state.logs.runtime_event(
+                core::audit::RuntimeLogCategory::Health,
+                "warning",
+                &format!("入口健康检查未通过（旧版 /api，{detail}）"),
+            );
+            state.mark_public_result(&status, false, msg)?;
+            Err(msg.into())
         }
     }
+}
+fn summarize_public_probe_reqwest_error(err: &reqwest::Error) -> String {
+    let kind = if err.is_timeout() {
+        "timeout"
+    } else if err.is_connect() {
+        "connect"
+    } else if err.is_body() {
+        "body"
+    } else if err.is_decode() {
+        "decode"
+    } else if err.is_redirect() {
+        "redirect"
+    } else if err.is_request() {
+        "request"
+    } else {
+        "transport"
+    };
+    let mut parts = vec![format!("kind={kind}")];
+    if let Some(code) = err.status() {
+        parts.push(format!("http={}", code.as_u16()));
+    }
+    let mut source: Option<&(dyn std::error::Error + 'static)> = std::error::Error::source(err);
+    while let Some(current) = source {
+        if let Some(io_err) = current.downcast_ref::<std::io::Error>() {
+            match io_err.raw_os_error() {
+                Some(code) => parts.push(format!("io={:?}(os={code})", io_err.kind())),
+                None => parts.push(format!("io={:?}", io_err.kind())),
+            }
+            break;
+        }
+        source = current.source();
+    }
+    parts.join(" ")
 }
 fn public_http_client() -> Result<reqwest::Client, String> {
     // reqwest's rustls-no-provider requires an explicit process provider even
