@@ -1135,7 +1135,7 @@ async fn test_public_connection(
             "The public address is invalid",
         )
     })?;
-    let result: Result<(), (&'static str, String)> = async {
+    let result: Result<(), (String, String)> = async {
         let mut response = client
             .get(endpoint)
             .bearer_auth(&credential)
@@ -1257,7 +1257,7 @@ async fn test_public_connection(
             state.logs.runtime_event(
                 core::audit::RuntimeLogCategory::Health,
                 "info",
-                pick2(
+                &pick2(
                     "入口健康检查已通过（旧版 /api）",
                     "The entry health check passed (legacy /api)",
                     "入口健康检查已通过（旧版 /api）",
@@ -1272,7 +1272,7 @@ async fn test_public_connection(
             state.logs.runtime_event(
                 core::audit::RuntimeLogCategory::Health,
                 "warning",
-                &msgf(
+                &crate::profile::msgf(
                     "入口健康检查未通过（旧版 /api，{}）",
                     "The entry health check failed (legacy /api, {})",
                     "入口ヘルスチェックに失敗しました（旧 /api、{}）",
@@ -1280,7 +1280,7 @@ async fn test_public_connection(
                     &[&detail],
                 ),
             );
-            state.mark_public_result(&status, false, msg)?;
+            state.mark_public_result(&status, false, &msg)?;
             Err(msg.into())
         }
     }
