@@ -38,6 +38,16 @@ pub struct TunnelStatus {
     pub agent_probe_at: Option<String>,
     pub public_verified: Option<bool>,
     pub agent_public_verified: Option<bool>,
+    /// Doctor (A3a): forwarded from the tunnel observation so the UI can
+    /// distinguish login failures from other connection failures.
+    #[serde(default)]
+    pub login_state: LoginState,
+    /// Doctor (A3a): the one-time Tailscale login URL, when offered.
+    #[serde(default)]
+    pub auth_url: Option<String>,
+    /// Doctor (A3a): the funnel authorization URL, while funnel is blocked.
+    #[serde(default)]
+    pub funnel_auth_url: Option<String>,
 }
 impl Default for TunnelStatus {
     fn default() -> Self {
@@ -60,6 +70,9 @@ impl Default for TunnelStatus {
             agent_probe_at: None,
             public_verified: None,
             agent_public_verified: None,
+            login_state: LoginState::Unknown,
+            auth_url: None,
+            funnel_auth_url: None,
         }
     }
 }
@@ -1335,7 +1348,8 @@ async fn observe_tailscale_mode(
 fn extract_funnel_auth_url(text: &str) -> Option<String> {
     text.split_whitespace()
         .map(|token| {
-            token.trim_matches(|c: char| matches!(c, '.' | ',' | ';' | ':' | ')' | ']' | '"' | '\''))
+            token
+                .trim_matches(|c: char| matches!(c, '.' | ',' | ';' | ':' | ')' | ']' | '"' | '\''))
         })
         .find(|token| token.starts_with("https://") && token.contains("funnel"))
         .map(str::to_owned)

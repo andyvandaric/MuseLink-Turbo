@@ -1073,6 +1073,9 @@ impl ServiceController {
             api_port: port,
             public_verified: None,
             agent_public_verified: None,
+            login_state: observation.login_state,
+            auth_url: observation.auth_url.clone(),
+            funnel_auth_url: observation.funnel_auth_url.clone(),
         };
         let mut log_note = None;
         self.status.send_modify(|previous| {
