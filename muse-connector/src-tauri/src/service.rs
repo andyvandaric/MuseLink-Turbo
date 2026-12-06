@@ -3384,6 +3384,7 @@ mod tests {
             relocated_from: None,
             login_state: crate::tunnel::LoginState::Unknown,
             auth_url: None,
+            funnel_auth_url: None,
         };
         controller.publish(
             Health::Up,
@@ -3450,6 +3451,7 @@ mod tests {
             relocated_from: None,
             login_state: crate::tunnel::LoginState::Unknown,
             auth_url: None,
+            funnel_auth_url: None,
         };
         controller.publish(
             Health::Up,

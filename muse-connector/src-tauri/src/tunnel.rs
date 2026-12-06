@@ -100,6 +100,11 @@ pub struct TunnelObservation {
     /// JSON's AuthURL, when the backend offers one.
     #[serde(default)]
     pub auth_url: Option<String>,
+    /// Doctor (A2): the funnel authorization URL lifted from a failed
+    /// funnel CLI call, held by the manager so it survives the error
+    /// that carried it and stays visible until funnel works.
+    #[serde(default)]
+    pub funnel_auth_url: Option<String>,
 }
 
 impl TunnelObservation {
@@ -119,6 +124,7 @@ impl TunnelObservation {
             relocated_from: None,
             login_state: LoginState::Unknown,
             auth_url: None,
+            funnel_auth_url: None,
         }
     }
 }
@@ -530,6 +536,9 @@ pub struct TunnelManager {
     /// until the tunnel stops or a start runs without relocating, so
     /// every observation can state the effective port honestly.
     relocated_from: Option<u16>,
+    /// Doctor (A2): last funnel authorization URL captured from a failed
+    /// funnel enable call; cleared by a successful start or a stop.
+    funnel_auth_url: Option<String>,
 }
 impl TunnelManager {
     pub fn new(profile: RuntimeProfile) -> Self {
@@ -547,6 +556,7 @@ impl TunnelManager {
             port: 0,
             current: ProviderSettings::default(),
             relocated_from: None,
+            funnel_auth_url: None,
         }
     }
     fn owner_path(&self) -> PathBuf {
@@ -730,6 +740,7 @@ impl TunnelManager {
                             self.forget_owner()?;
                         }
                         self.usage = TunnelUse::Borrowed;
+                        self.funnel_auth_url = None;
                     }
                 } else {
                     self.verify_tailscale_https_ready()
@@ -738,8 +749,16 @@ impl TunnelManager {
                     self.usage = TunnelUse::Idle;
                     self.remember(&effective_settings, port, None)?;
                     let flag = format!("--https={https_port}");
-                    self.tailscale_cli(&[mode, "--bg", &flag, &port.to_string()])
-                        .await?;
+                    if let Err(error) = self
+                        .tailscale_cli(&[mode, "--bg", &flag, &port.to_string()])
+                        .await
+                    {
+                        if funnel {
+                            self.funnel_auth_url = extract_funnel_auth_url(&error);
+                        }
+                        return Err(error);
+                    }
+                    self.funnel_auth_url = None;
                     let after = self.mapping_status(mode).await?;
                     let mapping = matching_mapping(&after, port, https_port, funnel)?
                         .ok_or_else(|| msg("无法确认新建隧道映射，已保留现场配置", "Could not confirm the new tunnel mapping; the existing configuration was kept", "Could not confirm the new tunnel mapping; the existing configuration was kept", "Could not confirm the new tunnel mapping; the existing configuration was kept"))?;
@@ -885,6 +904,7 @@ impl TunnelManager {
         }
         self.cloudflare_output = Default::default();
         self.last_cloudflare_diagnostic = None;
+        self.funnel_auth_url = None;
         self.configuration_conflict = false;
         let outcome = match &self.usage {
             TunnelUse::Borrowed => TunnelStopOutcome::PreservedBorrowed,
@@ -915,6 +935,10 @@ impl TunnelManager {
     /// the fact into the observation note (rendered by the setup guide,
     /// the Connection page, and the tray tooltip): configured port,
     /// effective port, and that the switch was automatic.
+    fn apply_funnel_auth_url(&self, observation: &mut TunnelObservation) {
+        observation.funnel_auth_url = self.funnel_auth_url.clone();
+    }
+
     fn apply_relocation_note(&self, observation: &mut TunnelObservation, lang: Language) {
         let Some(from) = self.relocated_from else {
             return;
@@ -955,6 +979,7 @@ impl TunnelManager {
                 funnel,
             );
             self.apply_relocation_note(&mut observation, lang);
+            self.apply_funnel_auth_url(&mut observation);
             return Ok(observation);
         }
         let https_port = self.current.effective_https_port();
@@ -999,6 +1024,8 @@ impl TunnelManager {
                     relocated_from: None,
                     login_state: LoginState::Unknown,
                     auth_url: None,
+                    funnel_auth_url: None,
+                    funnel_auth_url: None,
                     note: if ready {
                         msg_for(
                             lang,
@@ -1031,6 +1058,7 @@ impl TunnelManager {
             && let Ok(observation) = &mut result
         {
             self.apply_relocation_note(observation, lang);
+            self.apply_funnel_auth_url(observation);
         }
         result
     }
@@ -1302,6 +1330,19 @@ async fn observe_tailscale_mode(
 /// Doctor (A1): map the status JSON's BackendState onto the login state
 /// the UI presents, and lift the one-time AuthURL when the backend
 /// offers one. Pure extraction from a payload the app already fetches.
+/// Doctor (A2): lift the funnel authorization URL out of a failed CLI
+/// call's error text. Only an https URL naming funnel qualifies, so an
+/// unrelated link in CLI output is never presented as the fix.
+fn extract_funnel_auth_url(text: &str) -> Option<String> {
+    text.split_whitespace()
+        .map(|token| {
+            token
+                .trim_matches(|c: char| matches!(c, '.' | ',' | ';' | ':' | ')' | ']' | '"' | '\''))
+        })
+        .find(|token| token.starts_with("https://") && token.contains("funnel"))
+        .map(str::to_owned)
+}
+
 fn login_state_from_node(node: &Value) -> (LoginState, Option<String>) {
     let state = match node.get("BackendState").and_then(Value::as_str) {
         Some("Running") => LoginState::Running,
@@ -1343,6 +1384,7 @@ fn evaluate_tailscale_status(
             relocated_from: None,
             login_state: LoginState::Unknown,
             auth_url: None,
+            funnel_auth_url: None,
             note: if !online {
                 msg(
                     "Tailscale 节点未在线",
@@ -1391,6 +1433,7 @@ fn evaluate_tailscale_status(
             relocated_from: None,
             login_state: LoginState::Unknown,
             auth_url: None,
+            funnel_auth_url: None,
             note: if !online {
                 msg(
                     "Tailscale 节点未在线",
@@ -1764,6 +1807,7 @@ mod tests {
             relocated_from: None,
             login_state: LoginState::Unknown,
             auth_url: None,
+            funnel_auth_url: None,
         };
         manager.apply_relocation_note(&mut observation, Language::English);
         assert_eq!(observation.relocated_from, Some(443));
@@ -2515,6 +2559,8 @@ exec /bin/sleep 15
         assert_eq!(login_state_from_node(&node), (LoginState::Running, None));
         let node = serde_json::json!({"BackendState": "Stopped"});
         assert_eq!(login_state_from_node(&node).0, LoginState::Stopped);
+        let node = serde_json::json!({"BackendState": "NoState"});
+        assert_eq!(login_state_from_node(&node).0, LoginState::Stopped);
         let node = serde_json::json!({"BackendState": "NeedsMachineAuth"});
         assert_eq!(login_state_from_node(&node).0, LoginState::NeedsMachineAuth);
         let node = serde_json::json!({"BackendState": "SomethingNew"});
@@ -2534,5 +2580,19 @@ exec /bin/sleep 15
         assert_eq!(url.as_deref(), Some("https://login.tailscale.com/a/abc123"));
         let node = serde_json::json!({"BackendState": "NeedsLogin", "AuthURL": "  "});
         assert_eq!(login_state_from_node(&node).1, None);
+    }
+
+    #[test]
+    fn funnel_auth_url_is_lifted_from_cli_error_text() {
+        let text = "Tool exit code Some(1): Funnel is not enabled on your tailnet.                     To enable it, visit https://login.tailscale.com/f/funnel?node=abc123.";
+        assert_eq!(
+            extract_funnel_auth_url(text).as_deref(),
+            Some("https://login.tailscale.com/f/funnel?node=abc123")
+        );
+        assert_eq!(extract_funnel_auth_url("some other failure"), None);
+        assert_eq!(
+            extract_funnel_auth_url("see https://example.com/help for details"),
+            None
+        );
     }
 }
