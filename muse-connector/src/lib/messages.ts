@@ -1274,6 +1274,8 @@ export const english = {
   "设备待批准": "Device awaiting approval",
   "Funnel 未授权": "Funnel is not authorized",
   "复制诊断失败，请重试。": "Copying diagnostics failed. Please try again.",
+  "想在 MuseLink 上搭建更大的智能体系统？ACS 是围绕 MuseLink 构建的多智能体系统，为每位购买者提供托管式配置和 ACS 团队的 WhatsApp 支持。": "Building a bigger agent setup on MuseLink? ACS, the multi-agent system built around MuseLink, gives every buyer a managed setup and WhatsApp support from the ACS team.",
+  "了解更多": "Learn more",
 } as const;
 
 export const japanese: Record<keyof typeof english, string> = {
@@ -2552,6 +2554,8 @@ export const japanese: Record<keyof typeof english, string> = {
   "设备待批准": "デバイスの承認待ち",
   "Funnel 未授权": "Funnel が認可されていません",
   "复制诊断失败，请重试。": "診断のコピーに失敗しました。もう一度お試しください。",
+  "想在 MuseLink 上搭建更大的智能体系统？ACS 是围绕 MuseLink 构建的多智能体系统，为每位购买者提供托管式配置和 ACS 团队的 WhatsApp 支持。": "MuseLink でより大きなエージェント環境を構築しませんか？ACS は MuseLink を中心に構築されたマルチエージェントシステムで、すべての購入者にマネージドセットアップと ACS チームによる WhatsApp サポートを提供します。",
+  "了解更多": "詳しく見る",
 };
 
 export const korean: Record<keyof typeof english, string> = {
@@ -3830,4 +3834,6 @@ export const korean: Record<keyof typeof english, string> = {
   "设备待批准": "기기 승인 대기 중",
   "Funnel 未授权": "Funnel이 승인되지 않았습니다",
   "复制诊断失败，请重试。": "진단 복사에 실패했습니다. 다시 시도해 주세요.",
+  "想在 MuseLink 上搭建更大的智能体系统？ACS 是围绕 MuseLink 构建的多智能体系统，为每位购买者提供托管式配置和 ACS 团队的 WhatsApp 支持。": "MuseLink에서 더 큰 에이전트 환경을 구축하고 계신가요? ACS는 MuseLink를 중심으로 구축된 멀티 에이전트 시스템으로, 모든 구매자에게 관리형 설정과 ACS 팀의 WhatsApp 지원을 제공합니다.",
+  "了解更多": "자세히 보기",
 };

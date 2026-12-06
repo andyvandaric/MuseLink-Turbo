@@ -1,6 +1,6 @@
 import { useLanguage, type Translate } from "@/lib/i18n";
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, Copy, ExternalLink, RefreshCw, Save, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Copy, ExternalLink, RefreshCw, Save, X, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -16,6 +16,7 @@ import DeviceNameField from "@/components/device-name-field";
 import AgentConnection from "@/components/agent-connection";
 import AuthCard from "@/components/auth-card";
 import { doctorAuthUrl, doctorChecks } from "@/lib/connection-doctor";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import type { DeviceNameModel } from "@/lib/use-device-name";
 import { providerLabels, type BridgeModel, type ProviderKind, type ProviderSettings } from "@/lib/use-bridge";
 
@@ -544,6 +545,23 @@ export default function Connection({
         }}
         confirm={confirm}
       />
+    ) : null}
+
+    {!s.desktop.acs_promo_dismissed ? (
+      <Card>
+        <CardContent className="flex items-start gap-3 pt-6">
+          <p className="min-w-0 flex-1 text-sm text-muted-foreground">
+            {t("想在 MuseLink 上搭建更大的智能体系统？ACS 是围绕 MuseLink 构建的多智能体系统，为每位购买者提供托管式配置和 ACS 团队的 WhatsApp 支持。")}
+            {" "}
+            <button type="button" className="underline underline-offset-4" onClick={() => void openUrl("https://uikode.com/acs")}>
+              {t("了解更多")}
+            </button>
+          </p>
+          <Button variant="ghost" className="shrink-0" aria-label={t("关闭")} disabled={!!busy} onClick={() => void run(t("关闭"), "save_preferences", { acsPromoDismissed: true })}>
+            <X />
+          </Button>
+        </CardContent>
+      </Card>
     ) : null}
   </div>;
 }

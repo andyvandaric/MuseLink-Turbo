@@ -413,10 +413,16 @@ async fn save_preferences(
     close_to_tray: Option<bool>,
     start_minimized: Option<bool>,
     update_notifications_enabled: Option<bool>,
+    acs_promo_dismissed: Option<bool>,
     state: tauri::State<'_, Services>,
 ) -> Result<(), String> {
     state
-        .save_window_preferences(close_to_tray, start_minimized, update_notifications_enabled)
+        .save_window_preferences(
+            close_to_tray,
+            start_minimized,
+            update_notifications_enabled,
+            acs_promo_dismissed,
+        )
         .await
 }
 #[tauri::command]

@@ -394,6 +394,8 @@ pub struct DesktopState {
     pub close_to_tray: bool,
     #[serde(default = "default_true")]
     pub update_notifications_enabled: bool,
+    #[serde(default)]
+    pub acs_promo_dismissed: bool,
     #[serde(default = "default_language")]
     pub language: Language,
     pub device_name: String,
@@ -415,6 +417,7 @@ impl Default for DesktopState {
             start_minimized: false,
             close_to_tray: true,
             update_notifications_enabled: true,
+            acs_promo_dismissed: false,
             language: default_language(),
             device_name: String::new(),
             device_name_update: None,
