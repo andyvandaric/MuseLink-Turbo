@@ -5140,6 +5140,7 @@ mod tests {
         let tok_default = access
             .create_agent_token(
                 AgentTokenDraft {
+                    exec_mode: crate::core::agent_tokens::ExecMode::Sandboxed,
                     note: "default-no-logs".into(),
                     scopes: AgentTokenScopes::default(),
                     roots: None,
@@ -5156,6 +5157,7 @@ mod tests {
         let tok_a = access
             .create_agent_token(
                 AgentTokenDraft {
+                    exec_mode: crate::core::agent_tokens::ExecMode::Sandboxed,
                     note: "diag-a".into(),
                     scopes: AgentTokenScopes {
                         search: true,

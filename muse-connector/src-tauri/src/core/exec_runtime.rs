@@ -2791,6 +2791,7 @@ mod tests {
 
         let exec = ExecRuntime::new(&home, true, access.clone());
         let make_principal = |id: &str| AgentPrincipal {
+            exec_mode: crate::core::agent_tokens::ExecMode::Sandboxed,
             token_id: id.into(),
             muse_name: Some(id.into()),
             previous_muse_name: None,

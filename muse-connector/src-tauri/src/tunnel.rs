@@ -2001,6 +2001,7 @@ mod tests {
             login_state: LoginState::Unknown,
             auth_url: None,
             funnel_auth_url: None,
+            exit_detail: None,
         };
         manager.apply_relocation_note(&mut observation, Language::English);
         assert_eq!(observation.relocated_from, Some(443));

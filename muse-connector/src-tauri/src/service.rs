@@ -274,9 +274,15 @@ impl ServiceController {
         api.attach_remote_approval(remote_approval.clone());
         let logs = Arc::new(Audit::runtime(profile.home.join("server.log")));
         api.attach_runtime_logs(logs.clone());
+        let select_open_dir = msg(
+            "请选择开放目录。",
+            "Choose a shared folder.",
+            "Choose a shared folder.",
+            "Choose a shared folder.",
+        );
         if let Some(err) = setup_error
             .as_deref()
-            .filter(|msg| !(fresh_setup && *msg == "请选择开放目录。"))
+            .filter(|msg| !(fresh_setup && *msg == select_open_dir.as_str()))
         {
             let mut causes = Vec::new();
             if let Some(cfg_err) = &config_load_err {
@@ -286,9 +292,24 @@ impl ServiceController {
                 causes.push(format!("token={tok_err}"));
             }
             let detail = if causes.is_empty() {
-                format!("启动配置检查失败：{err}")
+                msgf(
+                    "启动配置检查失败：{}",
+                    "The startup configuration check failed: {}",
+                    "起動時の設定チェックに失敗しました：{}",
+                    "시작 구성 검사에 실패했습니다: {}",
+                    &[&err],
+                )
             } else {
-                format!("启动配置检查失败：{err}（{}）", causes.join(", "))
+                {
+                    let joined = causes.join(", ");
+                    msgf(
+                        "启动配置检查失败：{}（{}）",
+                        "The startup configuration check failed: {} ({})",
+                        "起動時の設定チェックに失敗しました：{}（{}）",
+                        "시작 구성 검사에 실패했습니다: {}({})",
+                        &[&err, &joined],
+                    )
+                }
             };
             logs.runtime_event(RuntimeLogCategory::Service, "error", &detail);
         }
@@ -991,13 +1012,26 @@ impl ServiceController {
                 )
             })?;
         match &res {
-            Ok(()) => self
-                .logs
-                .runtime_event(RuntimeLogCategory::Index, "info", "搜索索引已清除"),
+            Ok(()) => self.logs.runtime_event(
+                RuntimeLogCategory::Index,
+                "info",
+                &msg(
+                    "搜索索引已清除",
+                    "The search index was cleared",
+                    "検索インデックスを消去しました",
+                    "검색 인덱스가 지워졌습니다",
+                ),
+            ),
             Err(err) => self.logs.runtime_event(
                 RuntimeLogCategory::Index,
                 "warning",
-                &format!("搜索索引清除失败：{err}"),
+                &msgf(
+                    "搜索索引清除失败：{}",
+                    "Failed to clear the search index: {}",
+                    "検索インデックスの消去に失敗しました：{}",
+                    "검색 인덱스를 지우지 못했습니다: {}",
+                    &[&err],
+                ),
             ),
         }
         res
@@ -1161,9 +1195,12 @@ impl ServiceController {
                 self.logs.runtime_event(
                     RuntimeLogCategory::Tunnel,
                     "info",
-                    &format!(
+                    &msgf(
                         "本机已拒绝通道切换请求（{} → {}）",
-                        view.from_provider, view.to_provider
+                        "This machine declined the channel switch request ({} -> {})",
+                        "このマシンはチャネル切り替えリクエストを拒否しました（{} → {}）",
+                        "이 기기가 채널 전환 요청을 거부했습니다({} -> {})",
+                        &[&view.from_provider, &view.to_provider],
                     ),
                 );
                 self.status.send_modify(|_| {});
@@ -1197,7 +1234,13 @@ impl ServiceController {
                 self.logs.runtime_event(
                     RuntimeLogCategory::Tunnel,
                     "info",
-                    &format!("本机已确认通道切换（{from_provider} → {to_provider}），即将应用"),
+                    &msgf(
+                        "本机已确认通道切换（{} → {}），即将应用",
+                        "This machine confirmed the channel switch ({} -> {}); applying it now",
+                        "このマシンはチャネル切り替えを確認しました（{} → {}）。まもなく適用します",
+                        "이 기기가 채널 전환을 확인했습니다({} -> {}). 곧 적용합니다",
+                        &[&from_provider, &to_provider],
+                    ),
                 );
                 self.status.send_modify(|_| {});
 
@@ -1209,12 +1252,24 @@ impl ServiceController {
                         Ok(()) => controller.logs.runtime_event(
                             RuntimeLogCategory::Tunnel,
                             "info",
-                            &format!("受控通道切换已完成（{from_provider} → {to_provider}）"),
+                            &msgf(
+                                "受控通道切换已完成（{} → {}）",
+                                "The controlled channel switch completed ({} -> {})",
+                                "制御されたチャネル切り替えが完了しました（{} → {}）",
+                                "제어된 채널 전환이 완료되었습니다({} -> {})",
+                                &[&from_provider, &to_provider],
+                            ),
                         ),
                         Err(err) => controller.logs.runtime_event(
                             RuntimeLogCategory::Tunnel,
                             "warning",
-                            &format!("受控通道切换失败（{from_provider} → {to_provider}）：{err}"),
+                            &msgf(
+                                "受控通道切换失败（{} → {}）：{}",
+                                "The controlled channel switch failed ({} -> {}): {}",
+                                "制御されたチャネル切り替えに失敗しました（{} → {}）：{}",
+                                "제어된 채널 전환에 실패했습니다({} -> {}): {}",
+                                &[&from_provider, &to_provider, &err],
+                            ),
                         ),
                     }
                     controller.connection_switch.finish_apply(&req_id, result);
@@ -1272,12 +1327,26 @@ impl ServiceController {
             self.logs.runtime_event(
                 RuntimeLogCategory::Index,
                 "warning",
-                &format!("搜索索引重建失败：{err}"),
+                &msgf(
+                    "搜索索引重建失败：{}",
+                    "The search index rebuild failed: {}",
+                    "検索インデックスの再構築に失敗しました：{}",
+                    "검색 인덱스 재구축에 실패했습니다: {}",
+                    &[&err],
+                ),
             );
             return Err(err.clone());
         }
-        self.logs
-            .runtime_event(RuntimeLogCategory::Index, "info", "已启动搜索索引重建");
+        self.logs.runtime_event(
+            RuntimeLogCategory::Index,
+            "info",
+            &msg(
+                "已启动搜索索引重建",
+                "The search index rebuild has started",
+                "検索インデックスの再構築を開始しました",
+                "검색 인덱스 재구축을 시작했습니다",
+            ),
+        );
         self.prewarm_file_search();
         Ok(())
     }
@@ -1407,7 +1476,13 @@ impl ServiceController {
                 self.logs.runtime_event(
                     RuntimeLogCategory::Health,
                     "warning",
-                    &format!("内置 API 巡检健康检查失败（127.0.0.1:{port}）：{reason}"),
+                    &msgf(
+                        "内置 API 巡检健康检查失败（127.0.0.1:{}）：{}",
+                        "The built-in API patrol health check failed (127.0.0.1:{}): {}",
+                        "内蔵 API の巡回ヘルスチェックに失敗しました（127.0.0.1:{}）：{}",
+                        "내장 API 순찰 상태 확인에 실패했습니다(127.0.0.1:{}): {}",
+                        &[&port, &reason],
+                    ),
                 );
                 return None;
             }
@@ -1558,9 +1633,12 @@ impl ServiceController {
                     self.logs.runtime_event(
                         RuntimeLogCategory::Service,
                         "error",
-                        &format!(
-                            "内置 API 监听绑定失败（127.0.0.1:{port}）：{}",
-                            format_io_error(&e)
+                        &msgf(
+                            "内置 API 监听绑定失败（127.0.0.1:{}）：{}",
+                            "The built-in API listener failed to bind (127.0.0.1:{}): {}",
+                            "内蔵 API リスナーのバインドに失敗しました（127.0.0.1:{}）：{}",
+                            "내장 API 리스너 바인딩에 실패했습니다(127.0.0.1:{}): {}",
+                            &[&port, &format_io_error(&e)],
                         ),
                     );
                     let message = if e.kind() == std::io::ErrorKind::AddrInUse {
@@ -1606,9 +1684,12 @@ impl ServiceController {
             self.logs.runtime_event(
                 RuntimeLogCategory::Health,
                 "error",
-                &format!(
-                    "内置 API 鉴权健康检查失败（127.0.0.1:{}）：{reason}",
-                    runtime.actual_port
+                &msgf(
+                    "内置 API 鉴权健康检查失败（127.0.0.1:{}）：{}",
+                    "The built-in API authenticated health check failed (127.0.0.1:{}): {}",
+                    "内蔵 API の認証ヘルスチェックに失敗しました（127.0.0.1:{}）：{}",
+                    "내장 API 인증 상태 확인에 실패했습니다(127.0.0.1:{}): {}",
+                    &[&runtime.actual_port, &reason],
                 ),
             );
             self.stop_api(runtime).await;
@@ -1649,13 +1730,19 @@ impl ServiceController {
                 .runtime_event(RuntimeLogCategory::Tunnel, "warning", &observation.note);
             if let Some(diagnostic) = &observation.cloudflare_diagnostic {
                 self.logs
-                    .runtime_event(RuntimeLogCategory::Tunnel, "warning", diagnostic.message);
+                    .runtime_event(RuntimeLogCategory::Tunnel, "warning", &diagnostic.message);
             }
             if let Some(detail) = &observation.exit_detail {
                 self.logs.runtime_event(
                     RuntimeLogCategory::Tunnel,
                     "warning",
-                    &format!("cloudflared 退出诊断：{detail}"),
+                    &msgf(
+                        "cloudflared 退出诊断：{}",
+                        "cloudflared exit diagnostic: {}",
+                        "cloudflared 終了診断：{}",
+                        "cloudflared 종료 진단: {}",
+                        &[&detail],
+                    ),
                 );
             }
         }
@@ -2712,11 +2799,27 @@ impl ServiceController {
             status.agent_public_verified = Some(success);
         })?;
         let message = if success {
-            "入口健康检查已通过".to_string()
+            msg(
+                "入口健康检查已通过",
+                "The entry health check passed",
+                "入口ヘルスチェックに合格しました",
+                "진입 상태 확인을 통과했습니다",
+            )
         } else if let Some(detail) = failure_detail.filter(|s| !s.is_empty()) {
-            format!("入口健康检查未通过（{detail}）")
+            msgf(
+                "入口健康检查未通过（{}）",
+                "The entry health check failed ({})",
+                "入口ヘルスチェックに失敗しました（{}）",
+                "진입 상태 확인에 실패했습니다({})",
+                &[&detail],
+            )
         } else {
-            "入口健康检查未通过".to_string()
+            msg(
+                "入口健康检查未通过",
+                "The entry health check failed",
+                "入口ヘルスチェックに失敗しました",
+                "진입 상태 확인에 실패했습니다",
+            )
         };
         self.logs.runtime_event(
             RuntimeLogCategory::Health,
@@ -4074,6 +4177,11 @@ mod tests {
             online: true,
             url: Some("https://test.ts.net".into()),
             note: "configured".into(),
+            effective_https_port: None,
+            relocated_from: None,
+            login_state: crate::tunnel::LoginState::Unknown,
+            auth_url: None,
+            funnel_auth_url: None,
             exit_detail: None,
         };
         controller.publish(
@@ -6977,6 +7085,7 @@ mod tests {
             .unwrap();
         let tok_a = controller
             .create_agent_token(AgentTokenDraft {
+                exec_mode: crate::core::agent_tokens::ExecMode::Sandboxed,
                 note: "primary-muse".into(),
                 scopes: crate::core::agent_tokens::AgentTokenScopes::default(),
                 roots: None,
@@ -6985,6 +7094,7 @@ mod tests {
             .unwrap();
         let tok_b = controller
             .create_agent_token(AgentTokenDraft {
+                exec_mode: crate::core::agent_tokens::ExecMode::Sandboxed,
                 note: "other-muse".into(),
                 scopes: crate::core::agent_tokens::AgentTokenScopes::default(),
                 roots: None,

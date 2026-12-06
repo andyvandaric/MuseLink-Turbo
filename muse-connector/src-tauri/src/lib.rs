@@ -1257,7 +1257,12 @@ async fn test_public_connection(
             state.logs.runtime_event(
                 core::audit::RuntimeLogCategory::Health,
                 "info",
-                "入口健康检查已通过（旧版 /api）",
+                pick2(
+                    "入口健康检查已通过（旧版 /api）",
+                    "The entry health check passed (legacy /api)",
+                    "入口健康检查已通过（旧版 /api）",
+                    "The entry health check passed (legacy /api)",
+                ),
             );
             Ok(json!({
                 "message": pick2("Tailnet 健康接口验证通过，尚未代替 Muse 读写验收", "The tailnet health endpoint passed verification; this does not replace Muse read/write acceptance", "公网健康接口验证通过，尚未代替 Muse 读写验收", "The public health endpoint passed verification; this does not replace Muse read/write acceptance")
@@ -1267,7 +1272,13 @@ async fn test_public_connection(
             state.logs.runtime_event(
                 core::audit::RuntimeLogCategory::Health,
                 "warning",
-                &format!("入口健康检查未通过（旧版 /api，{detail}）"),
+                &msgf(
+                    "入口健康检查未通过（旧版 /api，{}）",
+                    "The entry health check failed (legacy /api, {})",
+                    "入口ヘルスチェックに失敗しました（旧 /api、{}）",
+                    "진입 상태 확인에 실패했습니다(레거시 /api, {})",
+                    &[&detail],
+                ),
             );
             state.mark_public_result(&status, false, msg)?;
             Err(msg.into())
