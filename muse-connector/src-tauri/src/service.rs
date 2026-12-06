@@ -1073,6 +1073,9 @@ impl ServiceController {
             api_port: port,
             public_verified: None,
             agent_public_verified: None,
+            login_state: observation.login_state,
+            auth_url: observation.auth_url.clone(),
+            funnel_auth_url: observation.funnel_auth_url.clone(),
         };
         let mut log_note = None;
         self.status.send_modify(|previous| {
@@ -3386,6 +3389,9 @@ mod tests {
             note: "configured".into(),
             effective_https_port: None,
             relocated_from: None,
+            login_state: crate::tunnel::LoginState::Unknown,
+            auth_url: None,
+            funnel_auth_url: None,
         };
         controller.publish(
             Health::Up,
@@ -3450,6 +3456,9 @@ mod tests {
             note: "configured".into(),
             effective_https_port: None,
             relocated_from: None,
+            login_state: crate::tunnel::LoginState::Unknown,
+            auth_url: None,
+            funnel_auth_url: None,
         };
         controller.publish(
             Health::Up,
