@@ -207,6 +207,9 @@ export default function About({
             );
           })()}
         </p>
+        <p className="text-caption text-muted-foreground">
+          {t("MuseLink Turbo © 2026 andyvandaric · 基于 Aenvo 的 MuseLink（MIT）")}
+        </p>
       </CardFooter>
     </Card>
   );

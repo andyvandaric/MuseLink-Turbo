@@ -328,3 +328,5 @@ MuseLink-Turbo is the connector. **ACS (Agentic Config Suites)** is the managed 
 MuseLink is open-sourced under the [MIT License](./LICENSE). The legacy file API is based on the [muse-file-bridge](https://github.com/TTNAN/muse-file-bridge) v0.3 protocol. See [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) for third-party licenses and bundled binary notices.
 
 This fork is based on [MuseLink](https://github.com/Aenvo/MuseLink) by Aenvo (MIT License, Copyright (c) 2026 Aenvo).
+
+MuseLink-Turbo modifications and additions: Copyright (c) 2026 andyvandaric, released under the MIT License.
