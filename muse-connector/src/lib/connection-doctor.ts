@@ -1,3 +1,4 @@
+import type { english } from "@/lib/messages";
 import type { Snapshot } from "@/lib/use-bridge";
 
 // Connection doctor (A3): a pure projection of the snapshot into the
@@ -19,7 +20,7 @@ export type DoctorCheckId =
 export interface DoctorCheck {
   id: DoctorCheckId;
   status: DoctorCheckStatus;
-  messageKey: string;
+  messageKey: keyof typeof english;
   url?: string | null;
 }
 
@@ -36,7 +37,7 @@ export function doctorChecks(snapshot: Snapshot | null): DoctorCheck[] {
         ["funnel", "正在检查 Funnel 授权"],
         ["mapping", "正在检查隧道映射"],
         ["public", "正在检查公网连通性"],
-      ] as Array<[DoctorCheckId, string]>
+      ] as Array<[DoctorCheckId, DoctorCheck["messageKey"]]>
     ).map(([id, messageKey]) => ({ id, status: PENDING, messageKey }));
   }
 
