@@ -4142,6 +4142,7 @@ mod tests {
 
     #[tokio::test]
     async fn runtime_logs_record_health_levels_public_probe_detail_and_setup_errors() {
+        crate::profile::set_current_language(crate::profile::Language::Chinese);
         let profile = profile();
         let home = profile.home.clone();
         std::fs::create_dir_all(&home).unwrap();
