@@ -7,6 +7,7 @@ import type { Language } from "@/lib/i18n";
 
 export type ProviderKind = "tailscale" | "tailscale_serve" | "cloudflare_named";
 export interface ProviderSettings { kind: ProviderKind; tunnel_id: string; hostname: string; https_port?: number }
+export interface SavedCloudflareSettings { tunnel_id: string; hostname: string }
 export interface BridgeConfig { port: number; read_only: boolean; roots: Record<string, string> }
 export type FileAccessMode = "folders" | "full";
 export type FileGrantScope = "off" | "folders" | "all_local";
@@ -104,6 +105,26 @@ export interface ApprovalView {
   created_at: string;
   expires_at_ms: number;
 }
+export type SwitchExposureChange = "expand_to_public" | "narrow_to_tailnet" | "same_public";
+export interface ConnectionSwitchView {
+  id: string;
+  token_id: string;
+  muse_name: string | null;
+  previous_muse_name: string | null;
+  token_note: string;
+  token_hint: string;
+  from_provider: "tailscale_funnel" | "tailscale_serve" | "cloudflare_named";
+  from_exposure: "public" | "tailnet";
+  from_https_port: number | null;
+  to_provider: "tailscale_funnel" | "tailscale_serve" | "cloudflare_named";
+  to_exposure: "public" | "tailnet";
+  to_https_port: number | null;
+  exposure_change: SwitchExposureChange;
+  address_will_change: boolean;
+  reason: string;
+  created_at: string;
+  expires_at_ms: number;
+}
 export interface SessionGrantView {
   token_id: string;
   token_label: string;
@@ -194,13 +215,14 @@ export interface Snapshot {
   legacy_api_enabled: boolean;
   legacy_api_can_enable: boolean;
   pending_approvals: ApprovalView[];
+  pending_connection_switch?: ConnectionSwitchView | null;
   exec_sessions: SessionGrantView[];
   timed_grants: TimedGrantView[];
   turbo_grants: TurboGrantView[];
   recent_execs: RecentExecView[];
   remote_approval: RemoteApprovalSnapshot;
   home: string; config: BridgeConfig;
-  desktop: { desired_enabled: boolean; provider: ProviderSettings; start_minimized: boolean; close_to_tray: boolean; update_notifications_enabled?: boolean; acs_promo_dismissed?: boolean; permission_mode: string; language: Language; device_name: string; device_name_update?: DeviceNameUpdate | null; exec_enabled?: boolean; remote_approval_enabled?: boolean; remote_approval_mode?: RemoteApprovalMode; legacy_api_enabled?: boolean };
+  desktop: { desired_enabled: boolean; provider: ProviderSettings; saved_cloudflare?: SavedCloudflareSettings | null; start_minimized: boolean; close_to_tray: boolean; update_notifications_enabled?: boolean; acs_promo_dismissed?: boolean; permission_mode: string; language: Language; device_name: string; device_name_update?: DeviceNameUpdate | null; exec_enabled?: boolean; remote_approval_enabled?: boolean; remote_approval_mode?: RemoteApprovalMode; legacy_api_enabled?: boolean };
   suggested_device_name: string | null;
   status: TunnelStatus;
   stats: ActivityStats & { file_activity: ActivityStats };

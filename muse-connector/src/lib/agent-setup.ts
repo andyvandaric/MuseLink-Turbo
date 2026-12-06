@@ -199,7 +199,9 @@ export function connectorBrief(
       : `이름이 「Muse 로컬 파일」인 Custom Connector를 설정해 주세요. HTTPS 기본 URL은 ${origin}, API 접두사는 /agent/v1입니다.${noteLine}`;
     const lines: string[] = [
       "- GET /agent/v1/roots는 roots.search, roots.read, roots.write(및 exec 허용 여부)를 반환하며, 이 토큰에 허용된 별칭 목록을 제공합니다.",
-      "- GET /agent/v1/connection은 현재 터널 방식(provider), 노출 범위(exposure: \"tailnet\" 또는 \"public\"), https_port, 원격 승인 활성/PIN 설정 여부 등 읽기 전용 연결 상태를 반환합니다. 보안 설정 확인을 안내할 때 활용하세요.",
+      "- GET /agent/v1/connection은 현재 터널 방식(provider), 노출 범위(exposure: \"tailnet\" 또는 \"public\"), https_port, tailscale_cli_ready, cloudflare_configured, 원격 승인 활성/PIN 설정 여부 등 읽기 전용 연결 상태를 반환합니다(도메인이나 토큰은 반환하지 않음).",
+      "- POST /agent/v1/connection/switch-request는 {\"provider\":\"tailscale_serve\"|\"tailscale_funnel\"|\"cloudflare_named\",\"https_port\":443,\"reason\":\"전환 사유\"}를 받습니다. AI가 임의로 전환할 수 없으며 HTTP 202를 반환한 뒤 PC에 전용 확인 창을 띄웁니다(사용자 확인 후 약 500ms 뒤 전환 실행; GET /agent/v1/connection/switch-request/<request_id>로 결과 조회 가능). HTTP 409 cloudflare_not_configured가 반환되면 채팅으로 Cloudflare 자격 증명이나 토큰을 요구하지 말고, 사용자가 직접 MuseLink 「연결」 탭에서 Cloudflare 네임드 터널 마법사를 완료하도록 단계별로 안내해 주세요.",
+      "- GET /agent/v1/logs?kind=all&limit=30&errors_only=0은 문제 진단용으로 이 토큰 자신의 요청 감사 로그와 마스킹된 터널/인덱스/상태 런타임 이벤트만 반환합니다(최대 50건, 32 KiB 이하, 다른 토큰·원격 승인·원본 로그 파일 제외).",
       "- POST /agent/v1/client/identity는 {\"name\":\"현재 당신의 이름\"}을 받습니다. 최초 연결 검증 시 한 번 호출해 현재 Muse 이름을 MuseLink에 동기화해 주세요. 이후 대화에서 제가 이름을 변경한 경우 MuseLink의 표시 이름도 동기화할지 먼저 확인을 받고, 동의한 뒤에만 이 엔드포인트로 업데이트하세요(동의 없이 변경하지 마세요).",
     ];
     if (caps.read || caps.search) {
@@ -247,7 +249,9 @@ ${lines.join("\n")}
       : `名前が「Muse ローカルファイル」の Custom Connector を設定してください。HTTPS ベース URL は ${origin}、API プレフィックスは /agent/v1 です。${noteLine}`;
     const lines: string[] = [
       "- GET /agent/v1/roots は roots.search、roots.read、roots.write（および exec の可否）を返し、このトークンに許可された別名を列挙します。",
-      "- GET /agent/v1/connection は現在のトンネル方式（provider）、公開範囲（exposure: \"tailnet\" または \"public\"）、https_port、リモート承認と PIN 設定状況など読み取り専用の接続状態を返します。セキュリティ設定の確認を案内する際に参照してください。",
+      "- GET /agent/v1/connection は現在のトンネル方式（provider）、公開範囲（exposure: \"tailnet\" または \"public\"）、https_port、tailscale_cli_ready、cloudflare_configured、リモート承認と PIN 設定状況など読み取り専用の接続状態を返します（ドメインやトークンは返しません）。",
+      "- POST /agent/v1/connection/switch-request は {\"provider\":\"tailscale_serve\"|\"tailscale_funnel\"|\"cloudflare_named\",\"https_port\":443,\"reason\":\"切替理由\"} を受け付けます。AI による無断切替は不可で、HTTP 202 を返して PC 側に専用の確認ダイアログを表示します（確認後約 500ms で切替を実行し、GET /agent/v1/connection/switch-request/<request_id> で状態確認可能）。HTTP 409 cloudflare_not_configured が返った場合は、チャットで Cloudflare の認証情報やトークンを送らせず、MuseLink の「接続」タブでローカルの Cloudflare 名前付きトンネル設定を完了するよう手順を案内してください。",
+      "- GET /agent/v1/logs?kind=all&limit=30&errors_only=0 は、トラブルシューティング用にこのトークン自身の監査ログとマスク済みのトンネル／インデックス／状態イベントのみを返します（最大 50 件・32 KiB 以下、他トークンやリモート承認、生ログファイルは対象外）。",
       "- POST /agent/v1/client/identity は {\"name\":\"現在のあなたの名前\"} を受け付けます。初回接続の検証時に 1 回呼び出し、現在の Muse 名を MuseLink へ同期してください。今後、会話内で私から名前を変更された場合は、MuseLink 側の表示名も同期してよいか先に私へ確認し、同意を得てからこのエンドポイントで更新してください（無断で変更しないでください）。",
     ];
     if (caps.read || caps.search) {
@@ -295,7 +299,9 @@ This connector serves only “${deviceName}”. Ask me which device to use if I 
       : `Set up a Custom Connector named “Muse Local Files”. Its HTTPS base URL is ${origin} and its API prefix is /agent/v1.${noteLine}`;
     const lines: string[] = [
       "- GET /agent/v1/roots returns roots.search, roots.read, roots.write (and exec availability), listing the aliases authorized for this token.",
-      "- GET /agent/v1/connection returns read-only connection posture (provider, exposure \"tailnet\" or \"public\", https_port, and remote_approval status/pin_configured) so you can check exposure and remind me about security settings if needed.",
+      "- GET /agent/v1/connection returns read-only connection posture (provider, exposure \"tailnet\" or \"public\", https_port, tailscale_cli_ready, cloudflare_configured, and remote_approval status/pin_configured) without exposing hostnames or tokens.",
+      "- POST /agent/v1/connection/switch-request accepts {\"provider\":\"tailscale_serve\"|\"tailscale_funnel\"|\"cloudflare_named\",\"https_port\":443,\"reason\":\"brief reason\"}. It never switches silently: it returns HTTP 202 and opens a dedicated local confirmation dialog on the computer (switching ~500ms after local confirmation; poll GET /agent/v1/connection/switch-request/<request_id> if reachable). If HTTP 409 cloudflare_not_configured is returned, NEVER ask me to send Cloudflare credentials or tokens in chat—guide me step-by-step to configure the Named Tunnel locally in MuseLink's Connection tab.",
+      "- GET /agent/v1/logs?kind=all&limit=30&errors_only=0 returns isolated diagnostic logs for troubleshooting: only this token's own audit entries plus sanitized tunnel/index/health runtime events (max 50 entries, <= 32 KiB; excludes other tokens, /approval records, and raw log files).",
       "- POST /agent/v1/client/identity accepts {\"name\":\"your current name\"}. Call it once during initial setup verification to register your current Muse name in MuseLink. If I later ask you to change your name in chat, ask me first whether to sync the new name to MuseLink, and call this endpoint only after I confirm (never rename silently).",
     ];
     if (caps.read || caps.search) {
@@ -342,7 +348,9 @@ Once setup is complete, first call POST /agent/v1/client/identity to sync your c
     : `请配置一个名为「Muse 本机文件」的 Custom Connector。HTTPS 地址为 ${origin}，接口前缀为 /agent/v1。${noteLine}`;
   const lines: string[] = [
     "- GET /agent/v1/roots 返回 roots.search、roots.read、roots.write（以及 exec 是否可用），各自列出此令牌实际获授权的目录别名。",
-    "- GET /agent/v1/connection 返回只读连接姿态（provider、exposure 为 \"tailnet\" 或 \"public\"、https_port，以及 remote_approval 启用与 PIN 配置状态），可用于判断暴露面并在需要时提醒我检查安全设置。",
+    "- GET /agent/v1/connection 返回只读连接姿态（provider、exposure 为 \"tailnet\" 或 \"public\"、https_port、tailscale_cli_ready、cloudflare_configured，以及 remote_approval 启用与 PIN 配置状态），绝不返回域名或凭据。",
+    "- POST /agent/v1/connection/switch-request 接收 {\"provider\":\"tailscale_serve\"|\"tailscale_funnel\"|\"cloudflare_named\",\"https_port\":443,\"reason\":\"简要原因\"}。绝不静默切换：返回 HTTP 202 并在本机弹出专用确认窗（我本机点确认后约 500ms 再执行切换；同域名下可通过 GET /agent/v1/connection/switch-request/<request_id> 查询状态）。若返回 HTTP 409 cloudflare_not_configured，切勿索要 Cloudflare 凭据或 Token，请分步引导我在本机 MuseLink「连接」页通过命名隧道向导完成配置。",
+    "- GET /agent/v1/logs?kind=all&limit=30&errors_only=0 返回受控隔离的排障诊断日志：仅包含此令牌自身的访问审计与脱敏后的连接/隧道/索引/健康事件（单次上限 50 条、≤ 32 KiB，不含其他令牌、/approval 审批记录或原始日志文件）。",
     "- POST /agent/v1/client/identity 接收 {\"name\":\"你的当前名称\"}。首次接入验证时请先调用一次此接口，把你当前的 Muse 名字同步给 MuseLink 便于识别；之后若我在对话中为你改了名字，请先询问我是否同步更新到 MuseLink，得到我明确同意后再调用此接口同步（未经同意切勿擅自改名）。",
   ];
   if (caps.read || caps.search) {

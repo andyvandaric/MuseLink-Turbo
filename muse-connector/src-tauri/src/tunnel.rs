@@ -118,6 +118,8 @@ pub struct TunnelObservation {
     /// that carried it and stays visible until funnel works.
     #[serde(default)]
     pub funnel_auth_url: Option<String>,
+    #[serde(skip_serializing)]
+    pub(crate) exit_detail: Option<String>,
 }
 
 impl TunnelObservation {
@@ -138,6 +140,7 @@ impl TunnelObservation {
             login_state: LoginState::Unknown,
             auth_url: None,
             funnel_auth_url: None,
+            exit_detail: None,
         }
     }
 }
@@ -427,6 +430,43 @@ struct CloudflareOutput {
     /// Language snapshotted when the output reader started, so lines
     /// classified later (after pipe awaits) speak one language.
     language: Language,
+    last_error_line: Option<String>,
+    last_line: Option<String>,
+}
+
+fn sanitize_cloudflare_line(raw: &str) -> Option<String> {
+    let cleaned: String = raw
+        .chars()
+        .filter(|ch| !ch.is_control() || *ch == ' ' || *ch == '\t')
+        .collect();
+    let collapsed = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    if collapsed.is_empty() {
+        return None;
+    }
+    let (sanitized, _) = crate::core::audit::sanitize_diagnostic_text(&collapsed, true, 200);
+    let trimmed = sanitized.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
+
+fn is_cloudflare_error_line(line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    [
+        "err",
+        "fail",
+        "fatal",
+        "panic",
+        "unable",
+        "refused",
+        "denied",
+        "invalid",
+        "timeout",
+        "unauthorized",
+        "forbidden",
+        "not found",
+        "no such",
+    ]
+    .iter()
+    .any(|kw| lower.contains(kw))
 }
 
 impl CloudflareOutput {
@@ -438,6 +478,12 @@ impl CloudflareOutput {
         {
             self.port = port;
             return;
+        }
+        if let Some(clean) = sanitize_cloudflare_line(&line) {
+            if is_cloudflare_error_line(&line) {
+                self.last_error_line = Some(clean.clone());
+            }
+            self.last_line = Some(clean);
         }
         let message = if line.contains("Unable to reach the origin service") {
             msg_for(
@@ -473,9 +519,28 @@ impl CloudflareOutput {
             time: crate::core::audit::now_iso(),
         });
     }
+
+    fn summarize_exit(&self, status: Option<std::process::ExitStatus>) -> Option<String> {
+        let mut parts = Vec::new();
+        if let Some(status) = status {
+            if let Some(code) = status.code() {
+                parts.push(format!("exit={code}"));
+            } else {
+                parts.push("exit=signal".into());
+            }
+        }
+        if let Some(detail) = self
+            .last_error_line
+            .as_deref()
+            .or(self.last_line.as_deref())
+        {
+            parts.push(format!("detail=\"{detail}\""));
+        }
+        (!parts.is_empty()).then(|| parts.join(", "))
+    }
 }
 
-// Keep one timestamped category per child. Raw lines may contain private URLs or tokens.
+// Keep one timestamped category and a sanitized error tail per child. Raw lines may contain private URLs or tokens.
 async fn read_cloudflare_output(
     mut pipe: impl tokio::io::AsyncRead + Unpin,
     output: Arc<Mutex<CloudflareOutput>>,
@@ -490,7 +555,10 @@ async fn read_cloudflare_output(
         }
         for &byte in &buf[..n] {
             if byte == b'\n' {
-                output.lock().unwrap().observe_line(&line);
+                output
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .observe_line(&line);
                 line.clear();
             } else if line.len() < 2048 {
                 line.push(byte);
@@ -498,7 +566,56 @@ async fn read_cloudflare_output(
         }
     }
     if !line.is_empty() {
-        output.lock().unwrap().observe_line(&line);
+        output
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .observe_line(&line);
+    }
+}
+
+fn find_http_header_end(bytes: &[u8]) -> Option<usize> {
+    bytes
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .map(|pos| pos + 4)
+}
+
+fn parse_http_content_length(header_text: &str) -> Option<usize> {
+    header_text.lines().skip(1).find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        name.trim()
+            .eq_ignore_ascii_case("content-length")
+            .then(|| value.trim().parse::<usize>().ok())
+            .flatten()
+    })
+}
+
+fn is_http_chunked(header_text: &str) -> bool {
+    header_text.lines().skip(1).any(|line| {
+        let Some((name, value)) = line.split_once(':') else {
+            return false;
+        };
+        name.trim().eq_ignore_ascii_case("transfer-encoding")
+            && value.to_ascii_lowercase().contains("chunked")
+    })
+}
+
+fn decode_http_chunked(mut raw: &[u8]) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    loop {
+        let line_end = raw.windows(2).position(|w| w == b"\r\n")?;
+        let size_str = std::str::from_utf8(&raw[..line_end]).ok()?;
+        let size_hex = size_str.split(';').next()?.trim();
+        let size = usize::from_str_radix(size_hex, 16).ok()?;
+        raw = &raw[line_end + 2..];
+        if size == 0 {
+            return Some(out);
+        }
+        if raw.len() < size + 2 || &raw[size..size + 2] != b"\r\n" {
+            return None;
+        }
+        out.extend_from_slice(&raw[..size]);
+        raw = &raw[size + 2..];
     }
 }
 
@@ -507,21 +624,67 @@ async fn edge_ready(port: u16) -> bool {
     if port == 0 {
         return false;
     }
-    tokio::time::timeout(Duration::from_millis(750), async {
+    const MAX_READY_BYTES: usize = 8192;
+    tokio::time::timeout(Duration::from_millis(1500), async {
         let mut tcp = tokio::net::TcpStream::connect(("127.0.0.1", port))
             .await
             .ok()?;
-        tcp.write_all(b"GET /ready HTTP/1.0\r\nHost: localhost\r\n\r\n")
-            .await
-            .ok()?;
-        let mut bytes = Vec::new();
-        tcp.take(4096).read_to_end(&mut bytes).await.ok()?;
-        let (head, body) = std::str::from_utf8(&bytes).ok()?.split_once("\r\n\r\n")?;
-        let reply: Value = serde_json::from_str(body).ok()?;
-        Some(
-            head.lines().next()?.split_whitespace().nth(1) == Some("200")
-                && reply["readyConnections"].as_u64()? > 0,
-        )
+        let req =
+            format!("GET /ready HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
+        tcp.write_all(req.as_bytes()).await.ok()?;
+        tcp.flush().await.ok()?;
+        let mut bytes = Vec::with_capacity(512);
+        let mut chunk = [0u8; 1024];
+        let mut header_end: Option<usize> = None;
+        let mut expected_total: Option<usize> = None;
+        let mut chunked = false;
+        while bytes.len() < MAX_READY_BYTES {
+            let to_read = (MAX_READY_BYTES - bytes.len()).min(chunk.len());
+            let n = tcp.read(&mut chunk[..to_read]).await.ok()?;
+            if n == 0 {
+                break;
+            }
+            bytes.extend_from_slice(&chunk[..n]);
+            if header_end.is_none()
+                && let Some(end) = find_http_header_end(&bytes)
+            {
+                header_end = Some(end);
+                let header_text = String::from_utf8_lossy(&bytes[..end]);
+                chunked = is_http_chunked(&header_text);
+                if let Some(len) = parse_http_content_length(&header_text) {
+                    expected_total = end.checked_add(len);
+                }
+            }
+            if let Some(total) = expected_total
+                && bytes.len() >= total
+            {
+                break;
+            }
+            if chunked
+                && let Some(end) = header_end
+                && decode_http_chunked(&bytes[end..]).is_some()
+            {
+                break;
+            }
+        }
+        let end = header_end.or_else(|| find_http_header_end(&bytes))?;
+        let head = std::str::from_utf8(&bytes[..end]).ok()?;
+        if head.lines().next()?.split_whitespace().nth(1) != Some("200") {
+            return Some(false);
+        }
+        let raw_body = &bytes[end..];
+        let body: std::borrow::Cow<'_, [u8]> = if chunked {
+            std::borrow::Cow::Owned(decode_http_chunked(raw_body)?)
+        } else if let Some(len) = parse_http_content_length(head) {
+            if raw_body.len() < len {
+                return Some(false);
+            }
+            std::borrow::Cow::Borrowed(&raw_body[..len])
+        } else {
+            std::borrow::Cow::Borrowed(raw_body)
+        };
+        let reply: Value = serde_json::from_slice(&body).ok()?;
+        Some(reply["readyConnections"].as_u64()? > 0)
     })
     .await
     .ok()
@@ -880,7 +1043,11 @@ impl TunnelManager {
             if exited {
                 return;
             }
-            let port = self.cloudflare_output.lock().unwrap().port;
+            let port = self
+                .cloudflare_output
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .port;
             if port != 0 && edge_ready(port).await {
                 return;
             }
@@ -1000,10 +1167,9 @@ impl TunnelManager {
             ProviderKind::Tailscale => observe_tailscale(self.port, https_port).await,
             ProviderKind::TailscaleServe => observe_tailscale_serve(self.port, https_port).await,
             ProviderKind::CloudflareNamed => {
-                let running = match self.child.as_mut() {
-                    Some(child) => child
-                        .try_wait()
-                        .map_err(|_| {
+                let (running, exit_status) = match self.child.as_mut() {
+                    Some(child) => {
+                        match child.try_wait().map_err(|_| {
                             msg_for(
                                 lang,
                                 "无法检查 cloudflared 进程",
@@ -1011,13 +1177,22 @@ impl TunnelManager {
                                 "Could not check the cloudflared process",
                                 "Could not check the cloudflared process",
                             )
-                        })?
-                        .is_none(),
-                    None => false,
+                        })? {
+                            None => (true, None),
+                            Some(status) => (false, Some(status)),
+                        }
+                    }
+                    None => (false, None),
                 };
-                let (port, diagnostic) = {
-                    let output = self.cloudflare_output.lock().unwrap();
-                    (output.port, output.diagnostic.clone())
+                let (port, diagnostic, exit_detail) = {
+                    let output = self
+                        .cloudflare_output
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
+                    let detail = (!running)
+                        .then(|| output.summarize_exit(exit_status))
+                        .flatten();
+                    (output.port, output.diagnostic.clone(), detail)
                 };
                 if let Some(diagnostic) = diagnostic {
                     self.last_cloudflare_diagnostic = Some(diagnostic);
@@ -1025,7 +1200,10 @@ impl TunnelManager {
                 let ready = running && edge_ready(port).await;
                 if ready {
                     self.last_cloudflare_diagnostic = None;
-                    self.cloudflare_output.lock().unwrap().diagnostic = None;
+                    self.cloudflare_output
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .diagnostic = None;
                 }
                 let url = Some(format!("https://{}", self.current.hostname));
                 Ok(TunnelObservation {
@@ -1063,6 +1241,7 @@ impl TunnelManager {
                             "The tunnel process has exited",
                         )
                     },
+                    exit_detail,
                 })
             }
         };
@@ -1427,6 +1606,7 @@ fn evaluate_tailscale_status(
                     "The tunnel is configured; the public origin is not verified yet",
                 )
             },
+            exit_detail: None,
         }
     } else {
         let funnel_on = has_funnel_enabled_on_port(cfg, https_port);
@@ -1476,6 +1656,7 @@ fn evaluate_tailscale_status(
                     "Tailnet forwarding is configured (not exposed to the public internet); the connection is not verified yet",
                 )
             },
+            exit_detail: None,
         }
     }
 }
@@ -1820,6 +2001,7 @@ mod tests {
             login_state: LoginState::Unknown,
             auth_url: None,
             funnel_auth_url: None,
+            exit_detail: None,
         };
         manager.apply_relocation_note(&mut observation, Language::English);
         assert_eq!(observation.relocated_from, Some(443));
@@ -2403,6 +2585,122 @@ exec /bin/sleep 15
         let _ = std::fs::remove_dir_all(&profile.home);
     }
 
+    #[tokio::test]
+    async fn borrowed_mapping_skips_https_preflight_when_cert_domains_empty() {
+        // Regression test for #24: the reporter's verified workaround was to
+        // pre-create the Serve mapping manually, and the maintainer confirmed
+        // in #24 that such mappings are still borrowed directly. start() must
+        // therefore not run the HTTPS Certificates preflight when a matching
+        // mapping already exists — even if the tailnet reports no CertDomains.
+        let profile = RuntimeProfile {
+            kind: crate::profile::ProfileKind::Production,
+            onboarding_qa: false,
+            home: std::env::temp_dir().join(crate::core::token::generate()),
+        };
+        std::fs::create_dir(&profile.home).unwrap();
+
+        let manual = json!({"Web":{"test:8443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:18790"}}}},
+            "TCP":{"8443":{"HTTPS":true}},"AllowFunnel":{"test:8443":false}});
+        let cfg = Arc::new(Mutex::new(manual));
+        let writes = Arc::new(Mutex::new(Vec::<String>::new()));
+        let (cfg_ref, writes_ref) = (cfg.clone(), writes.clone());
+
+        let mut manager = TunnelManager::new(profile.clone());
+        manager.test_cli = Some(Box::new(move |args| {
+            if args == ["status", "--json"] {
+                return Ok(json!({
+                    "BackendState": "Running",
+                    "Self": { "Online": true },
+                    "CertDomains": []
+                })
+                .to_string());
+            }
+            if args.get(1) == Some(&"status") {
+                return Ok(cfg_ref.lock().unwrap().to_string());
+            }
+            writes_ref.lock().unwrap().push(args.join(" "));
+            Ok(String::new())
+        }));
+
+        let settings = ProviderSettings {
+            kind: ProviderKind::TailscaleServe,
+            https_port: 8443,
+            ..Default::default()
+        };
+
+        let obs = manager.start(&settings, 18790).await.unwrap();
+        assert!(obs.configured);
+        assert!(manager.is_borrowed());
+        assert!(!manager.configuration_conflict);
+        assert!(writes.lock().unwrap().is_empty());
+
+        let _ = std::fs::remove_dir_all(&profile.home);
+    }
+
+    #[test]
+    fn tailscale_https_preflight_rejects_blank_or_malformed_cert_domains() {
+        // The existing preflight test covers [] and null. Only a non-blank
+        // string entry proves HTTPS Certificates are enabled, so blank
+        // entries and non-array shapes must keep failing the preflight.
+        for cert_domains in [json!([""]), json!(["  "]), json!("host.ts.net"), json!(123)] {
+            let err = check_tailscale_https_ready(&json!({
+                "BackendState": "Running",
+                "CertDomains": cert_domains
+            }))
+            .unwrap_err();
+            assert!(
+                err.contains("HTTPS Certificates"),
+                "unexpected error: {err}"
+            );
+        }
+
+        // One usable entry among blanks is enough.
+        assert!(
+            check_tailscale_https_ready(&json!({
+                "BackendState": "Running",
+                "CertDomains": ["", "host.tailnet.ts.net"]
+            }))
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn cli_timeout_messages_cover_status_tunnel_create_and_serve_off() {
+        // Branches of cli_timeout_for_args / summarize_cli_subcommand that
+        // cli_timeouts_and_redacted_timeout_messages does not pin yet.
+        assert_eq!(
+            cli_timeout_for_args(&["tunnel", "create", "my-secret-id"]),
+            CLI_CLOUDFLARE_WRITE_TIMEOUT
+        );
+        let create_msg = format_cli_timeout_error(
+            &["tunnel", "create", "my-secret-id"],
+            CLI_CLOUDFLARE_WRITE_TIMEOUT,
+        );
+        assert_eq!(
+            create_msg,
+            "命令超时（tunnel create，等待 30 秒），子进程已取消"
+        );
+        assert!(!create_msg.contains("my-secret-id"));
+
+        // The exact argument shape stop() uses to remove a mapping it created.
+        assert_eq!(
+            cli_timeout_for_args(&["serve", "--https=8443", "off"]),
+            CLI_WRITE_TIMEOUT
+        );
+        let off_msg =
+            format_cli_timeout_error(&["serve", "--https=8443", "off"], CLI_WRITE_TIMEOUT);
+        assert_eq!(
+            off_msg,
+            "命令超时（serve --https=8443 off，等待 90 秒），子进程已取消"
+        );
+
+        let status_msg = format_cli_timeout_error(&["status", "--json"], CLI_READ_TIMEOUT);
+        assert_eq!(
+            status_msg,
+            "命令超时（status --json，等待 15 秒），子进程已取消"
+        );
+    }
+
     #[test]
     fn cli_error_summary_preserves_multiline_authorization_url_and_json_diagnostics() {
         crate::profile::set_current_language(crate::profile::Language::Chinese);
@@ -2606,5 +2904,63 @@ exec /bin/sleep 15
             extract_funnel_auth_url("see https://example.com/help for details"),
             None
         );
+    }
+    #[tokio::test]
+    async fn cloudflare_output_redacts_exit_detail_and_edge_ready_handles_keepalive() {
+        crate::profile::set_current_language(crate::profile::Language::Chinese);
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let mut output = CloudflareOutput::default();
+        output.observe_line(b"INF Starting metrics server on 127.0.0.1:41234/metrics");
+        assert_eq!(output.port, 41234);
+        output.observe_line(
+            b"ERR Failed to load credentials from C:\\Users\\Alice\\.cloudflared\\cred.json for https://secret.example.com token=mfa_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        );
+        let summary = output.summarize_exit(None).expect("exit summary");
+        assert!(summary.contains("Failed to load credentials"));
+        assert!(summary.contains("[path]"));
+        assert!(summary.contains("[url]"));
+        assert!(summary.contains("[已隐藏令牌]"));
+        assert!(!summary.contains("Alice"));
+        assert!(!summary.contains("secret.example.com"));
+        assert!(!summary.contains("mfa_aaa"));
+
+        // 1) Keep-alive + Content-Length: server holds connection open, edge_ready must still succeed promptly
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 512];
+            let _ = sock.read(&mut buf).await;
+            let body = r#"{"status":200,"readyConnections":4}"#;
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: keep-alive\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            sock.write_all(resp.as_bytes()).await.unwrap();
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        });
+        assert!(edge_ready(port).await);
+        server.abort();
+
+        // 2) Chunked + readyConnections=0 returns false
+        let listener2 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port2 = listener2.local_addr().unwrap().port();
+        let server2 = tokio::spawn(async move {
+            let (mut sock, _) = listener2.accept().await.unwrap();
+            let mut buf = [0u8; 512];
+            let _ = sock.read(&mut buf).await;
+            let body = r#"{"status":503,"readyConnections":0}"#;
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{}\r\n0\r\n\r\n",
+                body.len(),
+                body
+            );
+            sock.write_all(resp.as_bytes()).await.unwrap();
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        });
+        assert!(!edge_ready(port2).await);
+        server2.abort();
     }
 }

@@ -2,9 +2,11 @@
 use crate::core::{
     access::{AccessPolicy, GrantScope, ScopeMode},
     access_runtime::{AccessRuntime, HealthProbeGuard, IndexStatus},
-    agent_tokens::{AgentTokenDraft, AgentTokenUpdate, AgentTokenView, IssuedAgentToken},
+    agent_tokens::{
+        AgentPrincipal, AgentTokenDraft, AgentTokenUpdate, AgentTokenView, IssuedAgentToken,
+    },
     api::{self, ApiOptions, ApiState, BridgePaths},
-    audit::{Audit, AuditEntry, now_iso},
+    audit::{Audit, AuditEntry, RuntimeLogCategory, now_iso},
     config::BridgeConfig,
     exec_runtime::{
         ApprovalActor, ApprovalDecision, ApprovalEvent, ApprovalView, AuditSink, ExecRuntime,
@@ -15,10 +17,14 @@ use crate::core::{
     },
     search::{SearchRequest, SearchResponse},
     token,
+    tunnel_switch::{
+        ConnectionSwitchRuntime, ConnectionSwitchView, ResolvedSwitch, SWITCH_APPLY_DELAY_MS,
+        SwitchAccepted, SwitchPromptEvent, SwitchRequestInput, SwitchStatusView, SwitchSubmitError,
+    },
 };
 use crate::profile::{
-    DesktopState, DeviceNameUpdate, Language, ProviderKind, ProviderSettings, RuntimeProfile, msg,
-    msg_for, msgf, valid_device_name,
+    DesktopState, DeviceNameUpdate, Language, ProviderKind, ProviderSettings, RuntimeProfile,
+    SavedCloudflareSettings, msg, msg_for, msgf, valid_device_name,
 };
 use crate::tunnel::{
     Health, TunnelManager, TunnelObservation, TunnelStatus, observe_tailscale_target,
@@ -72,6 +78,7 @@ pub struct Snapshot {
     pub legacy_api_enabled: bool,
     pub legacy_api_can_enable: bool,
     pub pending_approvals: Vec<ApprovalView>,
+    pub pending_connection_switch: Option<ConnectionSwitchView>,
     pub exec_sessions: Vec<SessionGrantView>,
     pub timed_grants: Vec<TimedGrantView>,
     pub turbo_grants: Vec<TurboGrantView>,
@@ -117,6 +124,7 @@ pub struct ServiceController {
     access: Arc<AccessRuntime>,
     exec: Arc<ExecRuntime>,
     remote_approval: Arc<RemoteApprovalRuntime>,
+    connection_switch: Arc<ConnectionSwitchRuntime>,
     access_update: Mutex<()>,
     desktop: RwLock<DesktopState>,
     runtime: Mutex<Runtime>,
@@ -215,6 +223,16 @@ impl ServiceController {
                 ));
             }
         }
+        let config_load_err = loaded
+            .as_ref()
+            .err()
+            .filter(|error| !is_missing(error))
+            .map(format_io_error);
+        let token_load_err = loaded_token
+            .as_ref()
+            .err()
+            .filter(|error| !is_missing(error))
+            .map(format_io_error);
         let config = loaded.unwrap_or_else(|_| BridgeConfig {
             port: profile.default_port(),
             read_only: true,
@@ -235,6 +253,15 @@ impl ServiceController {
         api.set_legacy_api_enabled(desktop.legacy_api_enabled);
         desktop.exec_enabled &= cfg!(windows);
         desktop.remote_approval_enabled &= cfg!(windows);
+        if desktop.provider.kind == ProviderKind::CloudflareNamed
+            && desktop.saved_cloudflare.is_none()
+            && crate::tunnel::validate_provider(&desktop.provider).is_ok()
+        {
+            desktop.saved_cloudflare = Some(SavedCloudflareSettings {
+                tunnel_id: desktop.provider.tunnel_id.clone(),
+                hostname: desktop.provider.hostname.clone(),
+            });
+        }
         let exec = ExecRuntime::new(&profile.home, desktop.exec_enabled, access.clone());
         exec.attach_audit(Arc::new(ApiAuditSink(api.clone())));
         api.attach_exec(exec.clone());
@@ -246,8 +273,48 @@ impl ServiceController {
         exec.set_remote_approval_ttl(remote_approval.is_enabled());
         api.attach_remote_approval(remote_approval.clone());
         let logs = Arc::new(Audit::runtime(profile.home.join("server.log")));
+        api.attach_runtime_logs(logs.clone());
+        let select_open_dir = msg(
+            "请选择开放目录。",
+            "Choose a shared folder.",
+            "Choose a shared folder.",
+            "Choose a shared folder.",
+        );
+        if let Some(err) = setup_error
+            .as_deref()
+            .filter(|msg| !(fresh_setup && *msg == select_open_dir.as_str()))
+        {
+            let mut causes = Vec::new();
+            if let Some(cfg_err) = &config_load_err {
+                causes.push(format!("config={cfg_err}"));
+            }
+            if let Some(tok_err) = &token_load_err {
+                causes.push(format!("token={tok_err}"));
+            }
+            let detail = if causes.is_empty() {
+                msgf(
+                    "启动配置检查失败：{}",
+                    "The startup configuration check failed: {}",
+                    "起動時の設定チェックに失敗しました：{}",
+                    "시작 구성 검사에 실패했습니다: {}",
+                    &[&err],
+                )
+            } else {
+                {
+                    let joined = causes.join(", ");
+                    msgf(
+                        "启动配置检查失败：{}（{}）",
+                        "The startup configuration check failed: {} ({})",
+                        "起動時の設定チェックに失敗しました：{}（{}）",
+                        "시작 구성 검사에 실패했습니다: {}({})",
+                        &[&err, &joined],
+                    )
+                }
+            };
+            logs.runtime_event(RuntimeLogCategory::Service, "error", &detail);
+        }
         if let Some(err) = remote_approval_err {
-            logs.runtime_entry("warning", &err);
+            logs.runtime_event(RuntimeLogCategory::Service, "warning", &err);
         }
         logs.protect_secret(&api.token());
         if let Some(secret) = access.take_migrated_legacy_secret() {
@@ -279,6 +346,7 @@ impl ServiceController {
             access,
             exec,
             remote_approval,
+            connection_switch: ConnectionSwitchRuntime::new(),
             access_update: Mutex::new(()),
             desktop: RwLock::new(desktop),
             runtime: Mutex::new(Runtime {
@@ -364,6 +432,7 @@ impl ServiceController {
             legacy_api_enabled,
             legacy_api_can_enable,
             pending_approvals: self.exec.pending_approvals(),
+            pending_connection_switch: self.connection_switch.pending_view(),
             exec_sessions: self.exec.active_sessions(),
             timed_grants: self.exec.active_timed_grants(),
             turbo_grants: self.exec.active_turbo_grants(),
@@ -492,6 +561,7 @@ impl ServiceController {
                     "The Muse token was disabled",
                 ),
             );
+            self.connection_switch.abort_token(id, "token disabled");
         } else {
             self.exec.reconcile_access();
         }
@@ -545,6 +615,7 @@ impl ServiceController {
                 "The Muse token was rotated",
             ),
         );
+        self.connection_switch.abort_token(id, "token rotated");
         self.reset_agent_public_result();
         self.status.send_modify(|_| {});
         Ok(issued)
@@ -591,6 +662,7 @@ impl ServiceController {
                 "The Muse token was revoked",
             ),
         );
+        self.connection_switch.abort_token(id, "token revoked");
         self.after_tokens_cleared_if_empty().await?;
         self.status.send_modify(|_| {});
         Ok(())
@@ -628,6 +700,7 @@ impl ServiceController {
             "All Muse tokens were revoked",
             "All Muse tokens were revoked",
         ));
+        self.connection_switch.abort_pending("tokens revoked");
         self.after_tokens_cleared_if_empty().await?;
         self.status.send_modify(|_| {});
         Ok(())
@@ -928,7 +1001,7 @@ impl ServiceController {
     }
     pub async fn clear_search_index(&self) -> Result<(), String> {
         let access = self.access.clone();
-        tokio::task::spawn_blocking(move || access.clear_index())
+        let res = tokio::task::spawn_blocking(move || access.clear_index())
             .await
             .map_err(|_| {
                 msg(
@@ -937,7 +1010,31 @@ impl ServiceController {
                     "The index cleanup task was interrupted",
                     "The index cleanup task was interrupted",
                 )
-            })?
+            })?;
+        match &res {
+            Ok(()) => self.logs.runtime_event(
+                RuntimeLogCategory::Index,
+                "info",
+                &msg(
+                    "搜索索引已清除",
+                    "The search index was cleared",
+                    "検索インデックスを消去しました",
+                    "검색 인덱스가 지워졌습니다",
+                ),
+            ),
+            Err(err) => self.logs.runtime_event(
+                RuntimeLogCategory::Index,
+                "warning",
+                &msgf(
+                    "搜索索引清除失败：{}",
+                    "Failed to clear the search index: {}",
+                    "検索インデックスの消去に失敗しました：{}",
+                    "검색 인덱스를 지우지 못했습니다: {}",
+                    &[&err],
+                ),
+            ),
+        }
+        res
     }
 
     pub fn index_folder_path(&self) -> std::path::PathBuf {
@@ -949,10 +1046,54 @@ impl ServiceController {
         }
     }
 
+    fn effective_cloudflare_settings(
+        &self,
+        desktop: &DesktopState,
+    ) -> Option<SavedCloudflareSettings> {
+        let candidate = if desktop.provider.kind == ProviderKind::CloudflareNamed {
+            Some(SavedCloudflareSettings {
+                tunnel_id: desktop.provider.tunnel_id.trim().to_owned(),
+                hostname: desktop.provider.hostname.trim().to_owned(),
+            })
+        } else {
+            desktop
+                .saved_cloudflare
+                .as_ref()
+                .map(|cf| SavedCloudflareSettings {
+                    tunnel_id: cf.tunnel_id.trim().to_owned(),
+                    hostname: cf.hostname.trim().to_owned(),
+                })
+        }?;
+        let probe = ProviderSettings {
+            kind: ProviderKind::CloudflareNamed,
+            tunnel_id: candidate.tunnel_id.clone(),
+            hostname: candidate.hostname.clone(),
+            https_port: 443,
+        };
+        crate::tunnel::validate_provider(&probe).ok()?;
+        Some(candidate)
+    }
+
+    fn connection_cli_readiness(&self, desktop: &DesktopState) -> (bool, bool, bool) {
+        let tools = self.tool_status();
+        let simulated = self.profile.is_development();
+        let tailscale_cli_ready = simulated || tools["tailscale"].as_bool().unwrap_or(false);
+        let cloudflared_cli_ready = simulated || tools["cloudflared"].as_bool().unwrap_or(false);
+        let cloudflare_configured =
+            cloudflared_cli_ready && self.effective_cloudflare_settings(desktop).is_some();
+        (
+            tailscale_cli_ready,
+            cloudflared_cli_ready,
+            cloudflare_configured,
+        )
+    }
+
     pub(crate) fn agent_connection_posture(&self) -> Value {
         let desktop = self.desktop_state();
         let status = self.status();
         let remote = self.remote_approval.snapshot();
+        let (tailscale_cli_ready, cloudflared_cli_ready, cloudflare_configured) =
+            self.connection_cli_readiness(&desktop);
         let (provider, exposure, tailnet_only, https_port) = match desktop.provider.kind {
             ProviderKind::Tailscale => (
                 "tailscale_funnel",
@@ -976,12 +1117,178 @@ impl ServiceController {
             "https_port": https_port,
             "tunnel_enabled": desktop.desired_enabled && status.funnel_up,
             "desired_enabled": desktop.desired_enabled,
+            "tailscale_cli_ready": tailscale_cli_ready,
+            "cloudflared_cli_ready": cloudflared_cli_ready,
+            "cloudflare_configured": cloudflare_configured,
+            "pending_switch": self.connection_switch.pending_posture_summary(),
             "remote_approval": {
                 "enabled": remote.enabled,
                 "mode": remote.mode,
                 "pin_configured": remote.has_pin,
             }
         })
+    }
+
+    pub(crate) fn submit_connection_switch(
+        &self,
+        principal: &AgentPrincipal,
+        input: SwitchRequestInput,
+    ) -> Result<SwitchAccepted, SwitchSubmitError> {
+        let desktop = self.desktop_state();
+        let (tailscale_cli_ready, cloudflared_cli_ready, _) =
+            self.connection_cli_readiness(&desktop);
+        let saved_cf = self.effective_cloudflare_settings(&desktop);
+        let accepted = self.connection_switch.submit(
+            principal,
+            input,
+            &desktop.provider,
+            saved_cf.as_ref(),
+            tailscale_cli_ready,
+            cloudflared_cli_ready,
+        )?;
+        self.status.send_modify(|_| {});
+        Ok(accepted)
+    }
+
+    pub(crate) fn get_connection_switch_status(
+        &self,
+        token_id: &str,
+        id: &str,
+    ) -> Option<SwitchStatusView> {
+        self.connection_switch.get_status_for(token_id, id)
+    }
+
+    pub fn resolve_connection_switch(
+        self: &Arc<Self>,
+        id: &str,
+        approve: bool,
+    ) -> Result<bool, String> {
+        let Some(resolved) = self.connection_switch.begin_resolve(id, approve) else {
+            self.status.send_modify(|_| {});
+            return Ok(false);
+        };
+        match resolved {
+            ResolvedSwitch::Denied(view) => {
+                self.api.audit().record(&AuditEntry {
+                    ts: now_iso(),
+                    client: "desktop".into(),
+                    method: "POST".into(),
+                    endpoint: Some("/agent/v1/connection/switch-request".into()),
+                    authed: true,
+                    root: None,
+                    path: Some(format!(
+                        "denied: {} -> {}",
+                        view.from_provider, view.to_provider
+                    )),
+                    code: 403,
+                    bytes: None,
+                    search_backend: None,
+                    search_ms: None,
+                    token_id: Some(view.token_id),
+                    token_name: Some(crate::core::agent_tokens::format_token_label(
+                        view.muse_name.as_deref(),
+                        &view.token_note,
+                        &view.token_hint,
+                    )),
+                    actor: Some("desktop:local".into()),
+                });
+                self.logs.runtime_event(
+                    RuntimeLogCategory::Tunnel,
+                    "info",
+                    &msgf(
+                        "本机已拒绝通道切换请求（{} → {}）",
+                        "This machine declined the channel switch request ({} -> {})",
+                        "このマシンはチャネル切り替えリクエストを拒否しました（{} → {}）",
+                        "이 기기가 채널 전환 요청을 거부했습니다({} -> {})",
+                        &[&view.from_provider, &view.to_provider],
+                    ),
+                );
+                self.status.send_modify(|_| {});
+            }
+            ResolvedSwitch::Approved { view, target } => {
+                let req_id = view.id.clone();
+                let from_provider = view.from_provider;
+                let to_provider = view.to_provider;
+                let token_id = view.token_id.clone();
+                let token_label = crate::core::agent_tokens::format_token_label(
+                    view.muse_name.as_deref(),
+                    &view.token_note,
+                    &view.token_hint,
+                );
+                self.api.audit().record(&AuditEntry {
+                    ts: now_iso(),
+                    client: "desktop".into(),
+                    method: "POST".into(),
+                    endpoint: Some("/agent/v1/connection/switch-request".into()),
+                    authed: true,
+                    root: None,
+                    path: Some(format!("approved: {from_provider} -> {to_provider}")),
+                    code: 200,
+                    bytes: None,
+                    search_backend: None,
+                    search_ms: None,
+                    token_id: Some(token_id),
+                    token_name: Some(token_label),
+                    actor: Some("desktop:local".into()),
+                });
+                self.logs.runtime_event(
+                    RuntimeLogCategory::Tunnel,
+                    "info",
+                    &msgf(
+                        "本机已确认通道切换（{} → {}），即将应用",
+                        "This machine confirmed the channel switch ({} -> {}); applying it now",
+                        "このマシンはチャネル切り替えを確認しました（{} → {}）。まもなく適用します",
+                        "이 기기가 채널 전환을 확인했습니다({} -> {}). 곧 적용합니다",
+                        &[&from_provider, &to_provider],
+                    ),
+                );
+                self.status.send_modify(|_| {});
+
+                let controller = Arc::clone(self);
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(SWITCH_APPLY_DELAY_MS)).await;
+                    let result = controller.set_provider(target).await;
+                    match &result {
+                        Ok(()) => controller.logs.runtime_event(
+                            RuntimeLogCategory::Tunnel,
+                            "info",
+                            &msgf(
+                                "受控通道切换已完成（{} → {}）",
+                                "The controlled channel switch completed ({} -> {})",
+                                "制御されたチャネル切り替えが完了しました（{} → {}）",
+                                "제어된 채널 전환이 완료되었습니다({} -> {})",
+                                &[&from_provider, &to_provider],
+                            ),
+                        ),
+                        Err(err) => controller.logs.runtime_event(
+                            RuntimeLogCategory::Tunnel,
+                            "warning",
+                            &msgf(
+                                "受控通道切换失败（{} → {}）：{}",
+                                "The controlled channel switch failed ({} -> {}): {}",
+                                "制御されたチャネル切り替えに失敗しました（{} → {}）：{}",
+                                "제어된 채널 전환에 실패했습니다({} -> {}): {}",
+                                &[&from_provider, &to_provider, &err],
+                            ),
+                        ),
+                    }
+                    controller.connection_switch.finish_apply(&req_id, result);
+                    controller.status.send_modify(|_| {});
+                });
+            }
+        }
+        Ok(true)
+    }
+
+    pub(crate) fn attach_switch_notifier(
+        &self,
+        notifier: Arc<dyn Fn(SwitchPromptEvent) + Send + Sync>,
+    ) {
+        self.connection_switch.attach_notifier(notifier);
+    }
+
+    pub(crate) fn has_pending_connection_switch(&self) -> bool {
+        self.connection_switch.has_pending()
     }
 
     pub async fn clear_logs(&self) -> Result<(), String> {
@@ -1006,7 +1313,7 @@ impl ServiceController {
 
     pub async fn rebuild_search_index(&self) -> Result<(), String> {
         let access = self.access.clone();
-        tokio::task::spawn_blocking(move || access.resume_index())
+        let res = tokio::task::spawn_blocking(move || access.resume_index())
             .await
             .map_err(|_| {
                 msg(
@@ -1015,7 +1322,31 @@ impl ServiceController {
                     "The index rebuild task was interrupted",
                     "The index rebuild task was interrupted",
                 )
-            })??;
+            })?;
+        if let Err(err) = &res {
+            self.logs.runtime_event(
+                RuntimeLogCategory::Index,
+                "warning",
+                &msgf(
+                    "搜索索引重建失败：{}",
+                    "The search index rebuild failed: {}",
+                    "検索インデックスの再構築に失敗しました：{}",
+                    "검색 인덱스 재구축에 실패했습니다: {}",
+                    &[&err],
+                ),
+            );
+            return Err(err.clone());
+        }
+        self.logs.runtime_event(
+            RuntimeLogCategory::Index,
+            "info",
+            &msg(
+                "已启动搜索索引重建",
+                "The search index rebuild has started",
+                "検索インデックスの再構築を開始しました",
+                "검색 인덱스 재구축을 시작했습니다",
+            ),
+        );
         self.prewarm_file_search();
         Ok(())
     }
@@ -1096,12 +1427,18 @@ impl ServiceController {
                 }
             }
             if previous.health != next.health || previous.note != next.note {
-                log_note = Some(next.note.clone());
+                let level = match next.health {
+                    Health::Down | Health::Conflict => "error",
+                    Health::Degraded => "warning",
+                    _ => "info",
+                };
+                log_note = Some((level, next.note.clone()));
             }
             *previous = next;
         });
-        if let Some(note) = log_note {
-            self.logs.runtime_entry("info", &note);
+        if let Some((level, note)) = log_note {
+            self.logs
+                .runtime_event(RuntimeLogCategory::Tunnel, level, &note);
         }
     }
     pub fn spawn_supervisor(self: &Arc<Self>) {
@@ -1123,19 +1460,30 @@ impl ServiceController {
     }
     /// 归属探针与当前启用的表面对齐：有 Agent 令牌时探 /agent/v1/health，
     /// 否则仅当旧版 /api 已开启时探 /api/health?compact=1。
-    async fn probe_owned(&self, port: u16) -> bool {
+    async fn probe_owned(&self, port: u16) -> Result<(), String> {
         if self.access.agent_enabled() {
             let (probe_secret, _guard) = self.access.begin_health_probe();
-            probe_owned_agent_api(port, &probe_secret).await
+            probe_owned_agent_api_detail(port, &probe_secret).await
         } else if self.api.legacy_api_enabled() {
-            probe_owned_api(port, &self.api.token()).await
+            probe_owned_api_detail(port, &self.api.token()).await
         } else {
-            false
+            Err("no local API surface enabled (agent=false, legacy=false)".into())
         }
     }
     async fn supervise(&self) {
         self.supervise_with(|port, kind, https_port| async move {
-            if !self.probe_owned(port).await {
+            if let Err(reason) = self.probe_owned(port).await {
+                self.logs.runtime_event(
+                    RuntimeLogCategory::Health,
+                    "warning",
+                    &msgf(
+                        "内置 API 巡检健康检查失败（127.0.0.1:{}）：{}",
+                        "The built-in API patrol health check failed (127.0.0.1:{}): {}",
+                        "内蔵 API の巡回ヘルスチェックに失敗しました（127.0.0.1:{}）：{}",
+                        "내장 API 순찰 상태 확인에 실패했습니다(127.0.0.1:{}): {}",
+                        &[&port, &reason],
+                    ),
+                );
                 return None;
             }
             Some(if self.profile.is_development() {
@@ -1160,7 +1508,8 @@ impl ServiceController {
                 if runtime.tunnel.is_owned()
                     && let Err(error) = self.stop_locked(&mut runtime).await
                 {
-                    self.logs.runtime_entry("error", &error);
+                    self.logs
+                        .runtime_event(RuntimeLogCategory::Tunnel, "error", &error);
                 }
                 return;
             }
@@ -1220,7 +1569,8 @@ impl ServiceController {
     fn record_retry(&self, runtime: &mut Runtime, result: Result<(), String>) {
         if let Err(error) = result {
             runtime.retries = runtime.retries.saturating_add(1);
-            self.logs.runtime_entry("error", &error);
+            self.logs
+                .runtime_event(RuntimeLogCategory::Tunnel, "error", &error);
         }
     }
     async fn start_locked(&self, runtime: &mut Runtime) -> Result<(), String> {
@@ -1233,16 +1583,26 @@ impl ServiceController {
                 "Save the file authorization and enable the Muse file tools first",
             ));
         }
-        if runtime.api_task.as_ref().is_some_and(|t| t.is_finished()) {
-            runtime.api_task.take();
+        if runtime.api_task.as_ref().is_some_and(|t| t.is_finished())
+            && let Some(task) = runtime.api_task.take()
+        {
             runtime.shutdown.take();
-            self.logs.runtime_entry(
+            let exit_reason = match task.await {
+                Ok(Ok(())) => "unexpected clean exit".to_string(),
+                Ok(Err(err)) => format!("io error {}", format_io_error(&err)),
+                Err(join_err) if join_err.is_panic() => "task panicked".to_string(),
+                Err(join_err) if join_err.is_cancelled() => "task cancelled".to_string(),
+                Err(_) => "task join failed".to_string(),
+            };
+            self.logs.runtime_event(
+                RuntimeLogCategory::Service,
                 "warning",
-                &msg(
-                    "内置 API 任务已退出，正在恢复",
-                    "The built-in API task exited and is being restored",
-                    "The built-in API task exited and is being restored",
-                    "The built-in API task exited and is being restored",
+                &msgf(
+                    "内置 API 任务已退出（{}），正在恢复",
+                    "The built-in API task exited ({}) and is being restored",
+                    "The built-in API task exited ({}) and is being restored",
+                    "The built-in API task exited ({}) and is being restored",
+                    &[&exit_reason],
                 ),
             );
         }
@@ -1270,6 +1630,17 @@ impl ServiceController {
             let listener = match tokio::net::TcpListener::bind(("127.0.0.1", port)).await {
                 Ok(listener) => listener,
                 Err(e) => {
+                    self.logs.runtime_event(
+                        RuntimeLogCategory::Service,
+                        "error",
+                        &msgf(
+                            "内置 API 监听绑定失败（127.0.0.1:{}）：{}",
+                            "The built-in API listener failed to bind (127.0.0.1:{}): {}",
+                            "内蔵 API リスナーのバインドに失敗しました（127.0.0.1:{}）：{}",
+                            "내장 API 리스너 바인딩에 실패했습니다(127.0.0.1:{}): {}",
+                            &[&port, &format_io_error(&e)],
+                        ),
+                    );
                     let message = if e.kind() == std::io::ErrorKind::AddrInUse {
                         msgf(
                             "端口 {} 被其他进程占用；本应用未取得服务归属",
@@ -1309,7 +1680,18 @@ impl ServiceController {
             }));
             runtime.shutdown = Some(tx);
         }
-        if !self.probe_owned(runtime.actual_port).await {
+        if let Err(reason) = self.probe_owned(runtime.actual_port).await {
+            self.logs.runtime_event(
+                RuntimeLogCategory::Health,
+                "error",
+                &msgf(
+                    "内置 API 鉴权健康检查失败（127.0.0.1:{}）：{}",
+                    "The built-in API authenticated health check failed (127.0.0.1:{}): {}",
+                    "内蔵 API の認証ヘルスチェックに失敗しました（127.0.0.1:{}）：{}",
+                    "내장 API 인증 상태 확인에 실패했습니다(127.0.0.1:{}): {}",
+                    &[&runtime.actual_port, &reason],
+                ),
+            );
             self.stop_api(runtime).await;
             self.publish(
                 Health::Down,
@@ -1344,9 +1726,24 @@ impl ServiceController {
             && let Ok(observation) = &observed
             && !observation.configured
         {
-            self.logs.runtime_entry("warning", &observation.note);
+            self.logs
+                .runtime_event(RuntimeLogCategory::Tunnel, "warning", &observation.note);
             if let Some(diagnostic) = &observation.cloudflare_diagnostic {
-                self.logs.runtime_entry("warning", &diagnostic.message);
+                self.logs
+                    .runtime_event(RuntimeLogCategory::Tunnel, "warning", &diagnostic.message);
+            }
+            if let Some(detail) = &observation.exit_detail {
+                self.logs.runtime_event(
+                    RuntimeLogCategory::Tunnel,
+                    "warning",
+                    &msgf(
+                        "cloudflared 退出诊断：{}",
+                        "cloudflared exit diagnostic: {}",
+                        "cloudflared 終了診断：{}",
+                        "cloudflared 종료 진단: {}",
+                        &[&detail],
+                    ),
+                );
             }
         }
         let observed = match observed {
@@ -1646,6 +2043,12 @@ impl ServiceController {
             self.stop_locked(&mut runtime).await?;
         }
         if let Err(e) = self.update_desktop(|state| {
+            if provider.kind == ProviderKind::CloudflareNamed {
+                state.saved_cloudflare = Some(SavedCloudflareSettings {
+                    tunnel_id: provider.tunnel_id.clone(),
+                    hostname: provider.hostname.clone(),
+                });
+            }
             state.provider = provider;
             Ok(true)
         }) {
@@ -2288,6 +2691,8 @@ impl ServiceController {
                     "The Muse token was emergency-disabled by the remote approval console",
                 ),
             );
+            self.connection_switch
+                .abort_token(token_id, "token disabled");
             self.logs.runtime_entry(
                 "warning",
                 &msgf(
@@ -2306,6 +2711,8 @@ impl ServiceController {
     }
 
     pub async fn shutdown(&self) {
+        self.connection_switch
+            .abort_pending("service shutting down");
         {
             let mut runtime = self.runtime.lock().await;
             let _ = self.stop_locked(&mut runtime).await;
@@ -2324,6 +2731,7 @@ impl ServiceController {
         tauri::async_runtime::spawn_blocking(move || access.prewarm_search());
     }
     pub async fn suspend_for_update(&self) -> Result<(), String> {
+        self.connection_switch.abort_pending("suspended for update");
         {
             let mut runtime = self.runtime.lock().await;
             self.maintenance.store(true, Ordering::Relaxed);
@@ -2372,6 +2780,7 @@ impl ServiceController {
         token_version: Option<&str>,
         policy: &AccessPolicy,
         success: bool,
+        failure_detail: Option<&str>,
     ) -> Result<(), String> {
         let _update = self.access_update.lock().await;
         if self.access.policy().as_ref() != Some(policy)
@@ -2388,7 +2797,36 @@ impl ServiceController {
         self.record_public_result(expected, |status| {
             status.agent_probe_at = Some(now_iso());
             status.agent_public_verified = Some(success);
-        })
+        })?;
+        let message = if success {
+            msg(
+                "入口健康检查已通过",
+                "The entry health check passed",
+                "入口ヘルスチェックに合格しました",
+                "진입 상태 확인을 통과했습니다",
+            )
+        } else if let Some(detail) = failure_detail.filter(|s| !s.is_empty()) {
+            msgf(
+                "入口健康检查未通过（{}）",
+                "The entry health check failed ({})",
+                "入口ヘルスチェックに失敗しました（{}）",
+                "진입 상태 확인에 실패했습니다({})",
+                &[&detail],
+            )
+        } else {
+            msg(
+                "入口健康检查未通过",
+                "The entry health check failed",
+                "入口ヘルスチェックに失敗しました",
+                "진입 상태 확인에 실패했습니다",
+            )
+        };
+        self.logs.runtime_event(
+            RuntimeLogCategory::Health,
+            if success { "info" } else { "warning" },
+            &message,
+        );
+        Ok(())
     }
 
     fn record_public_result(
@@ -2442,42 +2880,249 @@ fn initialization_files_absent(profile: &RuntimeProfile) -> bool {
         .all(|path| matches!(path.try_exists(), Ok(false)))
 }
 
-async fn probe_owned_api(port: u16, token: &str) -> bool {
-    tokio::time::timeout(Duration::from_secs(3),async{
-        let mut connection=tokio::net::TcpStream::connect(("127.0.0.1",port)).await?;
-        connection.write_all(format!("GET /api/health?compact=1 HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {token}\r\nConnection: close\r\n\r\n").as_bytes()).await?;
-        let mut bytes=Vec::new();connection.take(16384).read_to_end(&mut bytes).await?;
-        let response=String::from_utf8_lossy(&bytes);
-        let body=response.split_once("\r\n\r\n").map(|(_,b)|b).unwrap_or("");
-        let valid=serde_json::from_str::<Value>(body).ok().is_some_and(|v|v["ok"]==true&&v["version"]=="0.3");
-        Ok::<bool,std::io::Error>(response.starts_with("HTTP/1.1 200")&&valid)
-    }).await.ok().and_then(Result::ok).unwrap_or(false)
+const LOCAL_API_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
+const LOCAL_API_PROBE_MAX_BYTES: usize = 16384;
+
+fn find_header_end(bytes: &[u8]) -> Option<usize> {
+    bytes
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .map(|pos| pos + 4)
 }
 
-async fn probe_owned_agent_api(port: u16, token: &str) -> bool {
-    tokio::time::timeout(Duration::from_secs(3), async {
-        let mut connection = tokio::net::TcpStream::connect(("127.0.0.1", port)).await?;
-        connection
-            .write_all(
-                format!(
-                    "GET /agent/v1/health HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {token}\r\nConnection: close\r\n\r\n"
-                )
-                .as_bytes(),
-            )
-            .await?;
-        let mut bytes = Vec::new();
-        connection.take(16384).read_to_end(&mut bytes).await?;
-        let response = String::from_utf8_lossy(&bytes);
-        let body = response.split_once("\r\n\r\n").map(|(_, b)| b).unwrap_or("");
-        let valid = serde_json::from_str::<Value>(body)
-            .ok()
-            .is_some_and(|v| api::matches_agent_health(&v));
-        Ok::<bool, std::io::Error>(response.starts_with("HTTP/1.1 200") && valid)
+fn parse_content_length(header_text: &str) -> Option<usize> {
+    header_text.lines().skip(1).find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        name.trim()
+            .eq_ignore_ascii_case("content-length")
+            .then(|| value.trim().parse::<usize>().ok())
+            .flatten()
     })
+}
+
+fn is_chunked_transfer(header_text: &str) -> bool {
+    header_text.lines().skip(1).any(|line| {
+        let Some((name, value)) = line.split_once(':') else {
+            return false;
+        };
+        name.trim().eq_ignore_ascii_case("transfer-encoding")
+            && value.to_ascii_lowercase().contains("chunked")
+    })
+}
+
+fn decode_chunked_body(mut raw: &[u8]) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    loop {
+        let line_end = raw.windows(2).position(|w| w == b"\r\n")?;
+        let size_str = std::str::from_utf8(&raw[..line_end]).ok()?;
+        let size_hex = size_str.split(';').next()?.trim();
+        let size = usize::from_str_radix(size_hex, 16).ok()?;
+        raw = &raw[line_end + 2..];
+        if size == 0 {
+            return Some(out);
+        }
+        if raw.len() < size + 2 || &raw[size..size + 2] != b"\r\n" {
+            return None;
+        }
+        out.extend_from_slice(&raw[..size]);
+        raw = &raw[size + 2..];
+    }
+}
+
+fn sanitize_probe_status_line(bytes: &[u8]) -> String {
+    let first_line = bytes
+        .split(|&b| b == b'\r' || b == b'\n')
+        .next()
+        .unwrap_or(&[]);
+    let cleaned: String = String::from_utf8_lossy(first_line)
+        .chars()
+        .filter(|ch| ch.is_ascii_graphic() || *ch == ' ')
+        .take(64)
+        .collect();
+    if cleaned.is_empty() {
+        "<empty>".into()
+    } else {
+        cleaned
+    }
+}
+
+fn format_io_error(err: &std::io::Error) -> String {
+    match err.raw_os_error() {
+        Some(code) => format!("{:?} (os={code})", err.kind()),
+        None => format!("{:?}", err.kind()),
+    }
+}
+
+async fn probe_local_http_health<F>(
+    port: u16,
+    path: &str,
+    token: &str,
+    timeout: Duration,
+    validator: F,
+) -> Result<(), String>
+where
+    F: Fn(&Value) -> bool,
+{
+    let mut stage = "connect";
+    let mut bytes: Vec<u8> = Vec::with_capacity(512);
+    let io_result: Result<Result<(), String>, _> = tokio::time::timeout(timeout, async {
+        let mut connection = tokio::net::TcpStream::connect(("127.0.0.1", port))
+            .await
+            .map_err(|e| format!("stage=connect error={}", format_io_error(&e)))?;
+        stage = "write";
+        let request = format!(
+            "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {token}\r\nConnection: close\r\n\r\n"
+        );
+        connection
+            .write_all(request.as_bytes())
+            .await
+            .map_err(|e| format!("stage=write error={}", format_io_error(&e)))?;
+        connection
+            .flush()
+            .await
+            .map_err(|e| format!("stage=write error={}", format_io_error(&e)))?;
+
+        stage = "read";
+        let mut chunk = [0u8; 2048];
+        let mut header_end: Option<usize> = None;
+        let mut expected_total: Option<usize> = None;
+        let mut chunked = false;
+
+        while bytes.len() < LOCAL_API_PROBE_MAX_BYTES {
+            let remaining = LOCAL_API_PROBE_MAX_BYTES - bytes.len();
+            let to_read = remaining.min(chunk.len());
+            let n = connection
+                .read(&mut chunk[..to_read])
+                .await
+                .map_err(|e| {
+                    format!(
+                        "stage=read received={}B error={}",
+                        bytes.len(),
+                        format_io_error(&e)
+                    )
+                })?;
+            if n == 0 {
+                break;
+            }
+            bytes.extend_from_slice(&chunk[..n]);
+            if header_end.is_none()
+                && let Some(end) = find_header_end(&bytes)
+            {
+                header_end = Some(end);
+                let header_text = String::from_utf8_lossy(&bytes[..end]);
+                chunked = is_chunked_transfer(&header_text);
+                if let Some(len) = parse_content_length(&header_text) {
+                    expected_total = end.checked_add(len);
+                }
+            }
+            if let Some(total) = expected_total
+                && bytes.len() >= total
+            {
+                break;
+            }
+            if chunked
+                && let Some(end) = header_end
+                && decode_chunked_body(&bytes[end..]).is_some()
+            {
+                break;
+            }
+        }
+        Ok(())
+    })
+    .await;
+
+    match io_result {
+        Err(_) => {
+            let status_hint = if bytes.is_empty() {
+                String::new()
+            } else {
+                format!(", status=\"{}\"", sanitize_probe_status_line(&bytes))
+            };
+            return Err(format!(
+                "timeout after {}ms at stage={stage} (path={path}, received={}B{status_hint})",
+                timeout.as_millis(),
+                bytes.len()
+            ));
+        }
+        Ok(Err(detail)) => {
+            return Err(format!("{detail} (path={path})"));
+        }
+        Ok(Ok(())) => {}
+    }
+
+    let Some(end) = find_header_end(&bytes) else {
+        return Err(format!(
+            "stage=status incomplete HTTP response (path={path}, received={}B, status=\"{}\")",
+            bytes.len(),
+            sanitize_probe_status_line(&bytes)
+        ));
+    };
+    let header_text = String::from_utf8_lossy(&bytes[..end]);
+    let status_line = sanitize_probe_status_line(&bytes[..end]);
+    if !status_line.starts_with("HTTP/1.1 200") && !status_line.starts_with("HTTP/1.0 200") {
+        return Err(format!(
+            "stage=status unexpected HTTP status \"{status_line}\" (path={path})"
+        ));
+    }
+    let raw_body = &bytes[end..];
+    let body_slice: std::borrow::Cow<'_, [u8]> = if is_chunked_transfer(&header_text) {
+        match decode_chunked_body(raw_body) {
+            Some(decoded) => std::borrow::Cow::Owned(decoded),
+            None => {
+                return Err(format!(
+                    "stage=body incomplete chunked payload ({}B, path={path})",
+                    raw_body.len()
+                ));
+            }
+        }
+    } else if let Some(len) = parse_content_length(&header_text) {
+        if raw_body.len() < len {
+            return Err(format!(
+                "stage=body truncated payload (got {}B, expected {len}B, path={path})",
+                raw_body.len()
+            ));
+        }
+        std::borrow::Cow::Borrowed(&raw_body[..len])
+    } else {
+        std::borrow::Cow::Borrowed(raw_body)
+    };
+    let valid = serde_json::from_slice::<Value>(&body_slice)
+        .ok()
+        .is_some_and(|v| validator(&v));
+    if !valid {
+        return Err(format!(
+            "stage=body invalid health payload ({}B, path={path})",
+            body_slice.len()
+        ));
+    }
+    Ok(())
+}
+
+async fn probe_owned_api_detail(port: u16, token: &str) -> Result<(), String> {
+    probe_local_http_health(
+        port,
+        "/api/health?compact=1",
+        token,
+        LOCAL_API_PROBE_TIMEOUT,
+        |v| v["ok"] == true && v["version"] == "0.3",
+    )
     .await
-    .ok()
-    .and_then(Result::ok)
-    .unwrap_or(false)
+}
+
+#[cfg(test)]
+async fn probe_owned_api(port: u16, token: &str) -> bool {
+    probe_owned_api_detail(port, token).await.is_ok()
+}
+
+async fn probe_owned_agent_api_detail(port: u16, token: &str) -> Result<(), String> {
+    probe_local_http_health(
+        port,
+        "/agent/v1/health",
+        token,
+        LOCAL_API_PROBE_TIMEOUT,
+        api::matches_agent_health,
+    )
+    .await
 }
 
 #[cfg(test)]
@@ -3392,6 +4037,7 @@ mod tests {
             login_state: crate::tunnel::LoginState::Unknown,
             auth_url: None,
             funnel_auth_url: None,
+            exit_detail: None,
         };
         controller.publish(
             Health::Up,
@@ -3459,6 +4105,7 @@ mod tests {
             login_state: crate::tunnel::LoginState::Unknown,
             auth_url: None,
             funnel_auth_url: None,
+            exit_detail: None,
         };
         controller.publish(
             Health::Up,
@@ -3472,7 +4119,7 @@ mod tests {
             .mark_public_result(&expected, false, "legacy failed")
             .unwrap();
         controller
-            .mark_agent_public_result(&expected, token_version.as_deref(), &policy, true)
+            .mark_agent_public_result(&expected, token_version.as_deref(), &policy, true, None)
             .await
             .unwrap();
         controller.publish(Health::Up, true, observation, "configured".into(), 1234);
@@ -3484,13 +4131,111 @@ mod tests {
         assert_eq!(controller.status().agent_public_verified, None);
         assert!(
             controller
-                .mark_agent_public_result(&expected, token_version.as_deref(), &policy, true)
+                .mark_agent_public_result(&expected, token_version.as_deref(), &policy, true, None)
                 .await
                 .is_err()
         );
         controller.shutdown().await;
         drop(controller);
         std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[tokio::test]
+    async fn runtime_logs_record_health_levels_public_probe_detail_and_setup_errors() {
+        let profile = profile();
+        let home = profile.home.clone();
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(home.join("desktop-state.json"), "{broken-json").unwrap();
+        let broken = ServiceController::open_inner(profile.clone(), Some(0));
+        let startup_entries = broken.logs.recent(None, 50).entries;
+        assert!(startup_entries.iter().any(|r| {
+            r.text.contains("\"category\":\"service\"")
+                && r.text.contains("\"level\":\"error\"")
+                && (r.text.contains("启动配置检查失败")
+                    || r.text.contains("The startup configuration check failed"))
+        }));
+        drop(broken);
+        std::fs::remove_dir_all(&home).unwrap();
+
+        let clean_profile = super::tests::profile();
+        let clean_home = clean_profile.home.clone();
+        let controller = ServiceController::open_inner(clean_profile, Some(0));
+        controller
+            .save_file_access(AccessPolicy {
+                mode: ScopeMode::Folders,
+                roots: [("files".into(), clean_home.join("files"))].into(),
+                read: GrantScope::Folders,
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        controller.set_agent_access(true).await.unwrap();
+        let (_probe_secret, _probe_guard, token_version, policy) =
+            controller.agent_probe_context().await.unwrap();
+        let observation = TunnelObservation {
+            cloudflare_diagnostic: None,
+            configured: true,
+            online: true,
+            url: Some("https://test.ts.net".into()),
+            note: "configured".into(),
+            effective_https_port: None,
+            relocated_from: None,
+            login_state: crate::tunnel::LoginState::Unknown,
+            auth_url: None,
+            funnel_auth_url: None,
+            exit_detail: None,
+        };
+        controller.publish(
+            Health::Up,
+            true,
+            observation.clone(),
+            "configured".into(),
+            1234,
+        );
+        let expected = controller.status();
+        controller
+            .mark_agent_public_result(
+                &expected,
+                token_version.as_deref(),
+                &policy,
+                false,
+                Some("stage=status http=502"),
+            )
+            .await
+            .unwrap();
+        controller.publish(
+            Health::Degraded,
+            true,
+            Default::default(),
+            "degraded-note".into(),
+            1234,
+        );
+        controller.publish(
+            Health::Down,
+            false,
+            Default::default(),
+            "down-note".into(),
+            1234,
+        );
+        let entries = controller.logs.recent(None, 100).entries;
+        assert!(entries.iter().any(|r| {
+            r.text.contains("\"category\":\"health\"")
+                && r.text.contains("\"level\":\"warning\"")
+                && r.text.contains("stage=status http=502")
+        }));
+        assert!(entries.iter().any(|r| {
+            r.text.contains("\"category\":\"tunnel\"")
+                && r.text.contains("\"level\":\"warning\"")
+                && r.text.contains("degraded-note")
+        }));
+        assert!(entries.iter().any(|r| {
+            r.text.contains("\"category\":\"tunnel\"")
+                && r.text.contains("\"level\":\"error\"")
+                && r.text.contains("down-note")
+        }));
+        controller.shutdown().await;
+        drop(controller);
+        std::fs::remove_dir_all(clean_home).unwrap();
     }
     #[tokio::test]
     async fn failed_installer_can_restore_the_persisted_connection_intent() {
@@ -6161,6 +6906,7 @@ mod tests {
     #[tokio::test]
     async fn agent_connection_endpoint_reports_readonly_posture_across_providers() {
         use crate::core::access::{AccessPolicy, GrantScope, ScopeMode};
+        #[cfg(windows)]
         use crate::core::remote_approval::RemoteApprovalMode;
 
         let home = std::env::temp_dir().join(format!("muse-conn-posture-{}", token::generate()));
@@ -6320,5 +7066,467 @@ mod tests {
         controller.shutdown().await;
         drop(controller);
         std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[tokio::test]
+    async fn agent_connection_switch_request_requires_local_confirmation_and_guides_cloudflare() {
+        let profile = profile();
+        let home = profile.home.clone();
+        profile.initialize_development().unwrap();
+
+        let controller = ServiceController::open_inner(profile.clone(), Some(0));
+        controller
+            .save_file_access(AccessPolicy {
+                mode: ScopeMode::Folders,
+                roots: [("work".into(), home.join("files"))].into(),
+                read: GrantScope::Folders,
+                ..AccessPolicy::default()
+            })
+            .await
+            .unwrap();
+        let tok_a = controller
+            .create_agent_token(AgentTokenDraft {
+                exec_mode: crate::core::agent_tokens::ExecMode::Sandboxed,
+                note: "primary-muse".into(),
+                scopes: crate::core::agent_tokens::AgentTokenScopes::default(),
+                roots: None,
+            })
+            .await
+            .unwrap();
+        let tok_b = controller
+            .create_agent_token(AgentTokenDraft {
+                exec_mode: crate::core::agent_tokens::ExecMode::Sandboxed,
+                note: "other-muse".into(),
+                scopes: crate::core::agent_tokens::AgentTokenScopes::default(),
+                roots: None,
+            })
+            .await
+            .unwrap();
+
+        let port = controller.toggle(true).await.unwrap().api_port;
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(15))
+            .build()
+            .unwrap();
+        let origin = format!("http://127.0.0.1:{port}");
+
+        // 1. Posture reports readiness flags without leaking any secrets
+        let posture: Value = client
+            .get(format!("{origin}/agent/v1/connection"))
+            .bearer_auth(&tok_a.secret)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(posture["provider"], "tailscale_funnel");
+        assert_eq!(posture["tailscale_cli_ready"], true);
+        assert_eq!(posture["cloudflare_configured"], false);
+        assert!(posture["pending_switch"].is_null());
+
+        // 2. Unconfigured Cloudflare switch request returns 409 guidance and does NOT pop confirmation
+        let cf_resp = client
+            .post(format!("{origin}/agent/v1/connection/switch-request"))
+            .bearer_auth(&tok_a.secret)
+            .json(&json!({
+                "provider": "cloudflare_named",
+                "reason": "Want to switch to Cloudflare custom domain"
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(cf_resp.status(), 409);
+        let cf_body: Value = cf_resp.json().await.unwrap();
+        assert_eq!(cf_body["error"], "cloudflare_not_configured");
+        assert_eq!(cf_body["manual_setup_required"], true);
+        assert!(cf_body["steps"].as_array().is_some_and(|s| !s.is_empty()));
+        assert!(controller.snapshot().pending_connection_switch.is_none());
+
+        // 3. Even lowering exposure (Funnel -> Serve) requires local confirmation and returns 202
+        let resp = client
+            .post(format!("{origin}/agent/v1/connection/switch-request"))
+            .bearer_auth(&tok_a.secret)
+            .json(&json!({
+                "provider": "tailscale_serve",
+                "reason": "Reduce exposure to Tailnet only"
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), 202);
+        let accepted: Value = resp.json().await.unwrap();
+        let req_id = accepted["request_id"].as_str().unwrap().to_owned();
+        assert_eq!(accepted["status"], "awaiting_confirmation");
+        assert_eq!(accepted["exposure_change"], "narrow_to_tailnet");
+        assert_eq!(accepted["address_will_change"], false);
+        // Provider has NOT switched silently
+        assert_eq!(
+            controller.desktop_state().provider.kind,
+            ProviderKind::Tailscale
+        );
+        let pending = controller.snapshot().pending_connection_switch.unwrap();
+        assert_eq!(pending.id, req_id);
+        assert_eq!(pending.to_provider, "tailscale_serve");
+
+        // 4. Duplicate request returns 409; other token cannot inspect request status
+        assert_eq!(
+            client
+                .post(format!("{origin}/agent/v1/connection/switch-request"))
+                .bearer_auth(&tok_b.secret)
+                .json(&json!({
+                    "provider": "tailscale_serve",
+                    "reason": "Another switch"
+                }))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            409
+        );
+        assert_eq!(
+            client
+                .get(format!(
+                    "{origin}/agent/v1/connection/switch-request/{req_id}"
+                ))
+                .bearer_auth(&tok_b.secret)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            404
+        );
+
+        // 5. Local deny keeps current provider intact
+        assert_eq!(
+            controller
+                .resolve_connection_switch(&req_id, false)
+                .unwrap(),
+            true
+        );
+        assert!(controller.snapshot().pending_connection_switch.is_none());
+        assert_eq!(
+            controller.desktop_state().provider.kind,
+            ProviderKind::Tailscale
+        );
+        let status_body: Value = client
+            .get(format!(
+                "{origin}/agent/v1/connection/switch-request/{req_id}"
+            ))
+            .bearer_auth(&tok_a.secret)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(status_body["status"], "denied");
+
+        // 6. Approved switch to Tailscale Serve :8443 waits ~500ms then applies
+        let resp2 = client
+            .post(format!("{origin}/agent/v1/connection/switch-request"))
+            .bearer_auth(&tok_a.secret)
+            .json(&json!({
+                "provider": "tailscale_serve",
+                "https_port": 8443,
+                "reason": "Switch to Tailnet Serve on 8443"
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp2.status(), 202);
+        let accepted2: Value = resp2.json().await.unwrap();
+        let req2_id = accepted2["request_id"].as_str().unwrap().to_owned();
+        assert_eq!(accepted2["address_will_change"], true);
+        // Call from a plain OS thread (no Tokio context) to prove approval never panics
+        // when invoked outside a Tokio reactor (e.g. a synchronous Tauri/UI thread).
+        let resolver = Arc::clone(&controller);
+        let req2_for_thread = req2_id.clone();
+        assert_eq!(
+            std::thread::spawn(move || resolver.resolve_connection_switch(&req2_for_thread, true))
+                .join()
+                .expect("resolve_connection_switch must not panic off a Tokio thread")
+                .unwrap(),
+            true
+        );
+        // Immediately after approval (< 500ms), status is applying and old provider still active
+        let mid_status = controller
+            .get_connection_switch_status(&tok_a.token.id, &req2_id)
+            .unwrap();
+        assert_eq!(
+            mid_status.status,
+            crate::core::tunnel_switch::SwitchRequestStatus::Applying
+        );
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let st = controller
+                    .get_connection_switch_status(&tok_a.token.id, &req2_id)
+                    .unwrap();
+                if st.status == crate::core::tunnel_switch::SwitchRequestStatus::Completed {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let after_provider = controller.desktop_state().provider;
+        assert_eq!(after_provider.kind, ProviderKind::TailscaleServe);
+        assert_eq!(after_provider.https_port, 8443);
+
+        // 7. Configuring Cloudflare once and switching back to Serve preserves saved_cloudflare
+        controller
+            .set_provider(ProviderSettings {
+                kind: ProviderKind::CloudflareNamed,
+                tunnel_id: "cf_saved_tunnel_01".into(),
+                hostname: "muse-secret.example.com".into(),
+                https_port: 443,
+            })
+            .await
+            .unwrap();
+        controller
+            .set_provider(ProviderSettings {
+                kind: ProviderKind::TailscaleServe,
+                tunnel_id: String::new(),
+                hostname: String::new(),
+                https_port: 443,
+            })
+            .await
+            .unwrap();
+        let origin = format!("http://127.0.0.1:{}", controller.status().api_port);
+        let posture2: Value = client
+            .get(format!("{origin}/agent/v1/connection"))
+            .bearer_auth(&tok_a.secret)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(posture2["cloudflare_configured"], true);
+        assert!(!posture2.to_string().contains("cf_saved_tunnel_01"));
+        assert!(!posture2.to_string().contains("muse-secret.example.com"));
+
+        // Now switch-request to cloudflare_named succeeds with 202 and completes on approval
+        let resp3 = client
+            .post(format!("{origin}/agent/v1/connection/switch-request"))
+            .bearer_auth(&tok_a.secret)
+            .json(&json!({
+                "provider": "cloudflare_named",
+                "reason": "Switch back to configured Cloudflare tunnel"
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp3.status(), 202);
+        let accepted3: Value = resp3.json().await.unwrap();
+        let req3_id = accepted3["request_id"].as_str().unwrap().to_owned();
+        assert_eq!(accepted3["exposure_change"], "expand_to_public");
+        assert_eq!(accepted3["address_will_change"], true);
+        assert_eq!(
+            controller
+                .resolve_connection_switch(&req3_id, true)
+                .unwrap(),
+            true
+        );
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let st = controller
+                    .get_connection_switch_status(&tok_a.token.id, &req3_id)
+                    .unwrap();
+                if st.status == crate::core::tunnel_switch::SwitchRequestStatus::Completed {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let final_provider = controller.desktop_state().provider;
+        assert_eq!(final_provider.kind, ProviderKind::CloudflareNamed);
+        assert_eq!(final_provider.tunnel_id, "cf_saved_tunnel_01");
+        assert_eq!(final_provider.hostname, "muse-secret.example.com");
+
+        controller.shutdown().await;
+        drop(controller);
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[tokio::test]
+    async fn local_health_probe_handles_keepalive_chunked_and_reports_diagnostic_stages() {
+        // 1. Keep-alive server that sends full Content-Length body without closing TCP FIN
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (hold_tx, hold_rx) = tokio::sync::oneshot::channel::<()>();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut req_buf = [0u8; 1024];
+            let _ = socket.read(&mut req_buf).await;
+            let body = r#"{"ok":true,"version":"1"}"#;
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: keep-alive\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            socket.write_all(resp.as_bytes()).await.unwrap();
+            socket.flush().await.unwrap();
+            // Intentionally keep socket open until client finishes
+            let _ = hold_rx.await;
+        });
+        let started = std::time::Instant::now();
+        let res = probe_local_http_health(
+            port,
+            "/agent/v1/health",
+            "secret-probe-token-never-log",
+            Duration::from_secs(3),
+            api::matches_agent_health,
+        )
+        .await;
+        assert!(
+            res.is_ok(),
+            "keep-alive Content-Length response failed: {res:?}"
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "probe should not wait for TCP FIN when Content-Length is satisfied"
+        );
+        let _ = hold_tx.send(());
+        let _ = server.await;
+
+        // 2. HTTP/1.0 + Transfer-Encoding: chunked without TCP FIN
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (hold_tx, hold_rx) = tokio::sync::oneshot::channel::<()>();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut req_buf = [0u8; 1024];
+            let _ = socket.read(&mut req_buf).await;
+            let body = r#"{"ok":true,"version":"1"}"#;
+            let resp = format!(
+                "HTTP/1.0 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{}\r\n0\r\n\r\n",
+                body.len(),
+                body
+            );
+            socket.write_all(resp.as_bytes()).await.unwrap();
+            socket.flush().await.unwrap();
+            let _ = hold_rx.await;
+        });
+        let res = probe_local_http_health(
+            port,
+            "/agent/v1/health",
+            "secret-probe-token-never-log",
+            Duration::from_secs(3),
+            api::matches_agent_health,
+        )
+        .await;
+        assert!(res.is_ok(), "chunked HTTP/1.0 response failed: {res:?}");
+        let _ = hold_tx.send(());
+        let _ = server.await;
+
+        // 3. Stalled server produces stage=read timeout diagnostic with received=0B
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (hold_tx, hold_rx) = tokio::sync::oneshot::channel::<()>();
+        let server = tokio::spawn(async move {
+            let (_socket, _) = listener.accept().await.unwrap();
+            let _ = hold_rx.await;
+        });
+        let err = probe_local_http_health(
+            port,
+            "/agent/v1/health",
+            "secret-probe-token-never-log",
+            Duration::from_millis(200),
+            api::matches_agent_health,
+        )
+        .await
+        .unwrap_err();
+        assert!(err.contains("timeout"), "unexpected error: {err}");
+        assert!(err.contains("stage=read"), "unexpected error: {err}");
+        assert!(err.contains("received=0B"), "unexpected error: {err}");
+        assert!(!err.contains("secret-probe-token"));
+        let _ = hold_tx.send(());
+        let _ = server.await;
+
+        // 4. Non-200 status produces stage=status diagnostic without leaking token
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut req_buf = [0u8; 1024];
+            let _ = socket.read(&mut req_buf).await;
+            let _ = socket
+                .write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 2\r\n\r\n{}")
+                .await;
+        });
+        let err = probe_local_http_health(
+            port,
+            "/agent/v1/health",
+            "secret-probe-token-never-log",
+            Duration::from_secs(2),
+            api::matches_agent_health,
+        )
+        .await
+        .unwrap_err();
+        assert!(err.contains("stage=status"), "unexpected error: {err}");
+        assert!(err.contains("HTTP/1.1 401"), "unexpected error: {err}");
+        assert!(!err.contains("secret-probe-token"));
+        let _ = server.await;
+
+        // 5. Invalid payload produces stage=body diagnostic without leaking foreign body content
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut req_buf = [0u8; 1024];
+            let _ = socket.read(&mut req_buf).await;
+            let body = r#"{"secret_foreign_service":"do-not-leak"}"#;
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = socket.write_all(resp.as_bytes()).await;
+        });
+        let err = probe_local_http_health(
+            port,
+            "/agent/v1/health",
+            "secret-probe-token-never-log",
+            Duration::from_secs(2),
+            api::matches_agent_health,
+        )
+        .await
+        .unwrap_err();
+        assert!(err.contains("stage=body"), "unexpected error: {err}");
+        assert!(!err.contains("do-not-leak"));
+        let _ = server.await;
+
+        // 6. Unbound port produces stage=connect diagnostic
+        let temp_listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let closed_port = temp_listener.local_addr().unwrap().port();
+        drop(temp_listener);
+        let err = probe_local_http_health(
+            closed_port,
+            "/agent/v1/health",
+            "secret-probe-token-never-log",
+            Duration::from_secs(2),
+            api::matches_agent_health,
+        )
+        .await
+        .unwrap_err();
+        assert!(err.contains("stage=connect"), "unexpected error: {err}");
     }
 }

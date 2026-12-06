@@ -576,7 +576,7 @@ async fn check_static_manifest_from_endpoint(
     })?;
     let mut response = client.get(endpoint).send().await.map_err(|error| {
         logs.runtime_entry(
-            "warn",
+            "warning",
             &crate::profile::msgf_for(
                 lang,
                 "更新检查失败：{}",
@@ -626,7 +626,7 @@ async fn check_static_manifest_from_endpoint(
     }
     if response.status() != reqwest::StatusCode::OK {
         logs.runtime_entry(
-            "warn",
+            "warning",
             &crate::profile::msgf_for(
                 lang,
                 "更新检查返回异常状态码：{}",
@@ -647,7 +647,7 @@ async fn check_static_manifest_from_endpoint(
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|error| {
         logs.runtime_entry(
-            "warn",
+            "warning",
             &crate::profile::msgf_for(
                 lang,
                 "更新清单读取中断：{}",
@@ -667,7 +667,7 @@ async fn check_static_manifest_from_endpoint(
     })? {
         if bytes.len() + chunk.len() > MAX_MANIFEST_BYTES {
             logs.runtime_entry(
-                "warn",
+                "warning",
                 &crate::profile::msg_for(
                     lang,
                     "更新清单响应超出允许大小",
@@ -688,7 +688,7 @@ async fn check_static_manifest_from_endpoint(
     }
     let manifest: StaticReleaseManifest = serde_json::from_slice(&bytes).map_err(|error| {
         logs.runtime_entry(
-            "warn",
+            "warning",
             &crate::profile::msgf_for(
                 lang,
                 "更新清单解析失败：{}",
@@ -970,7 +970,7 @@ async fn run_update_check(
             }
             Err(error) => {
                 service.logs.runtime_entry(
-                    "warn",
+                    "warning",
                     &crate::profile::msgf(
                         "更新检查失败：{}",
                         "Update check failed: {}",
@@ -1162,7 +1162,7 @@ pub async fn install_update(
         Ok(bytes) => bytes,
         Err(error) => {
             state.logs.runtime_entry(
-                "warn",
+                "warning",
                 &crate::profile::msgf(
                     "更新下载或校验失败：{}",
                     "The update download or verification failed: {}",
@@ -1187,7 +1187,7 @@ pub async fn install_update(
 
     if let Err(error) = state.suspend_for_update().await {
         state.logs.runtime_entry(
-            "warn",
+            "warning",
             &crate::profile::msgf(
                 "更新前停服失败：{}",
                 "Stopping the service before the update failed: {}",
@@ -1222,7 +1222,7 @@ pub async fn install_update(
         Err(error) => {
             state.exiting.store(false, Ordering::SeqCst);
             state.logs.runtime_entry(
-                "warn",
+                "warning",
                 &crate::profile::msgf(
                     "更新安装器启动失败：{}",
                     "Starting the update installer failed: {}",
@@ -1437,6 +1437,8 @@ mod tests {
         assert!(written.contains("发现新版本 v9.9.9"));
         assert!(written.contains("更新检查返回异常状态码：503"));
         assert!(written.contains("更新清单解析失败："));
+        assert!(written.contains("\"level\":\"warning\""));
+        assert!(!written.contains("\"level\":\"warn\""));
 
         server.abort();
         let _ = std::fs::remove_dir_all(&dir);
