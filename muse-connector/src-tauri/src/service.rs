@@ -1760,7 +1760,7 @@ impl ServiceController {
         };
         match observed {
             Ok(observation) => {
-                // CONV-P02: a start() that relocated the preprod HTTPS port
+                // CONV-P02: a start() that relocated the HTTPS port
                 // reports the effective port; persist it so the snapshot and
                 // the setup guide read the relocated port, not the stale one.
                 if let Some(effective) = observation.effective_https_port
