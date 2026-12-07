@@ -3,7 +3,7 @@ mod ipc;
 #[cfg(test)]
 mod ntfs_tests;
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{Error, Read};
 use std::os::windows::process::CommandExt;
@@ -19,6 +19,13 @@ const QUERY_BUDGET: Duration = Duration::from_millis(900);
 const MAX_MANAGED_INSTANCES: usize = 3;
 const CANDIDATE_PAGE: usize = 256;
 const MANAGED_CANDIDATE_LIMIT: usize = 2048;
+// A managed instance that is still indexing past its ready deadline and has
+// burned this much CPU, or has produced no database within this wall-clock
+// age, is stuck: folder rescans on a changing tree can keep it from ever
+// finishing. Supervision terminates it and quarantines its root set.
+const STUCK_CPU_BUDGET: Duration = Duration::from_secs(300);
+const STUCK_NO_DB_AGE: Duration = Duration::from_secs(1_800);
+const SCOPE_QUARANTINE: Duration = Duration::from_secs(1_800);
 
 pub(super) struct Everything {
     binaries: PathBuf,
@@ -33,6 +40,7 @@ struct Processes {
     ntfs: Option<Instance>,
     retry_ntfs_at: Option<Instant>,
     retry_existing_at: Option<Instant>,
+    quarantine: HashMap<u64, Instant>,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -48,7 +56,9 @@ struct Instance {
     cli: PathBuf,
     child: Child,
     _job: super::job::ChildJob,
+    started: Instant,
     ready_deadline: Instant,
+    database: PathBuf,
     verified_volumes: usize,
 }
 
@@ -103,6 +113,7 @@ impl Everything {
         }
         std::fs::create_dir_all(&self.state).ok()?;
         let mut state = self.processes.lock().ok()?;
+        self.supervise(&mut state);
         let deadline = Instant::now() + QUERY_BUDGET;
         if let Some(result) =
             self.query_ntfs(&mut state, roots, authorized_roots, name, cancel, deadline)
@@ -126,6 +137,16 @@ impl Everything {
                     }
                 }
             }
+        }
+
+        if roots.iter().any(|root| super::access::is_drive_root(root)) {
+            // A drive root as a folder index makes Everything walk an entire
+            // volume, and the generated settings rescan whenever the change
+            // list fills, so on a busy machine the scan may never finish.
+            // The NTFS path above is the bounded way to cover a drive and it
+            // needs the Everything service; without it, leave the search to
+            // the built-in index instead of spawning an unbounded scope.
+            return None;
         }
 
         let (managed, indexing) = self.run_managed(&mut state, roots, name, cancel, deadline)?;
@@ -161,6 +182,52 @@ impl Everything {
             state.instances.clear();
             state.ntfs = None;
             state.retry_ntfs_at = None;
+            state.quarantine.clear();
+        }
+    }
+
+    fn folder_scope_id(&self, roots: &[PathBuf]) -> u64 {
+        let mut hash = DefaultHasher::new();
+        self.state.hash(&mut hash);
+        roots.hash(&mut hash);
+        hash.finish()
+    }
+
+    fn quarantined(&self, state: &Processes, roots: &[PathBuf]) -> bool {
+        state
+            .quarantine
+            .get(&self.folder_scope_id(roots))
+            .is_some_and(|until| *until > Instant::now())
+    }
+
+    // Runs on every query: it is the only regular supervision these
+    // processes get. A stuck instance is dropped (its Drop impl asks the
+    // engine to exit, then kills it) and its root set is quarantined, so
+    // later searches fall back instead of respawning the same burner.
+    fn supervise(&self, state: &mut Processes) {
+        let now = Instant::now();
+        state.quarantine.retain(|_, until| *until > now);
+        let mut at = 0;
+        while at < state.instances.len() {
+            let stuck = {
+                let instance = &state.instances[at];
+                now > instance.ready_deadline
+                    && is_stuck(
+                        child_cpu(&instance.child),
+                        instance.database.is_file(),
+                        now.duration_since(instance.started),
+                    )
+            };
+            if stuck {
+                if let Some(instance) = state.instances.remove(at) {
+                    state.quarantine.insert(
+                        self.folder_scope_id(&instance.roots),
+                        now + SCOPE_QUARANTINE,
+                    );
+                }
+            } else {
+                at += 1;
+            }
         }
     }
 
@@ -176,7 +243,12 @@ impl Everything {
         {
             instance = None;
         }
-        let instance = instance.or_else(|| self.start(roots, Vec::new()).ok())?;
+        let instance = instance.or_else(|| {
+            if self.quarantined(state, roots) {
+                return None;
+            }
+            self.start(roots, Vec::new()).ok()
+        })?;
         let name = instance.name.clone();
         state.instances.push_back(instance);
         if state.instances.len() > MAX_MANAGED_INSTANCES {
@@ -329,12 +401,13 @@ impl Everything {
     }
 
     fn start(&self, roots: &[PathBuf], volumes: Vec<NtfsVolume>) -> std::io::Result<Instance> {
-        let mut hash = DefaultHasher::new();
-        self.state.hash(&mut hash);
-        if volumes.is_empty() {
-            roots.hash(&mut hash);
-        }
-        let id = hash.finish();
+        let id = if volumes.is_empty() {
+            self.folder_scope_id(roots)
+        } else {
+            let mut hash = DefaultHasher::new();
+            self.state.hash(&mut hash);
+            hash.finish()
+        };
         let name = format!("MuseFiles-{id:016x}-{}", std::process::id());
         let data = if volumes.is_empty() {
             self.state.join(format!("scope-{id:016x}"))
@@ -360,6 +433,7 @@ impl Everything {
                 return Err(error);
             }
         };
+        let started = Instant::now();
         Ok(Instance {
             roots: roots.to_vec(),
             volumes,
@@ -367,7 +441,9 @@ impl Everything {
             cli: self.binaries.join("es.exe"),
             child,
             _job: job,
-            ready_deadline: Instant::now() + Duration::from_secs(180),
+            started,
+            ready_deadline: started + Duration::from_secs(180),
+            database: data.join("Everything.db"),
             verified_volumes: 0,
         })
     }
@@ -454,6 +530,47 @@ impl Everything {
             _ => QueryResult::Unavailable,
         }
     }
+}
+
+// The stuck test for one managed instance, kept pure so it can be unit
+// tested: past the ready deadline is checked by the caller. An instance is
+// stuck when it has burned the CPU budget (a healthy folder scope finishes
+// on seconds of CPU) or when it has not produced a database within the
+// wall-clock age (the engine writes the database once a scan completes).
+fn is_stuck(cpu: Option<Duration>, database_exists: bool, age: Duration) -> bool {
+    cpu.is_some_and(|cpu| cpu >= STUCK_CPU_BUDGET) || (!database_exists && age >= STUCK_NO_DB_AGE)
+}
+
+fn child_cpu(child: &Child) -> Option<Duration> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::{FILETIME, HANDLE};
+    use windows_sys::Win32::System::Threading::GetProcessTimes;
+    let blank = FILETIME {
+        dwLowDateTime: 0,
+        dwHighDateTime: 0,
+    };
+    let mut creation = blank;
+    let mut exit = blank;
+    let mut kernel = blank;
+    let mut user = blank;
+    // SAFETY: the handle is live while the Child is owned by the caller, and
+    // all four FILETIME outputs are writable.
+    let ok = unsafe {
+        GetProcessTimes(
+            child.as_raw_handle() as HANDLE,
+            &mut creation,
+            &mut exit,
+            &mut kernel,
+            &mut user,
+        )
+    };
+    if ok == 0 {
+        return None;
+    }
+    let ticks =
+        |time: FILETIME| (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime);
+    // FILETIME counts 100 ns intervals.
+    Some(Duration::from_nanos((ticks(kernel) + ticks(user)) * 100))
 }
 
 fn priority_folders(roots: &[PathBuf]) -> Vec<PathBuf> {
@@ -743,6 +860,40 @@ fn settings(roots: &[PathBuf], volumes: &[NtfsVolume]) -> std::io::Result<Vec<u8
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn stuck_needs_cpu_budget_or_a_missing_database() {
+        let age = |secs| Duration::from_secs(secs);
+        assert!(is_stuck(Some(age(300)), true, age(200)));
+        assert!(is_stuck(Some(age(301)), false, age(10)));
+        assert!(!is_stuck(Some(age(299)), true, age(10_000)));
+        assert!(is_stuck(None, false, age(1_800)));
+        assert!(!is_stuck(None, false, age(1_799)));
+        assert!(!is_stuck(None, true, age(10_000)));
+        assert!(!is_stuck(Some(age(0)), true, age(0)));
+    }
+
+    #[test]
+    fn folder_scope_id_depends_on_the_root_set() {
+        let home =
+            std::env::temp_dir().join(format!("muse-ev-scope-{}", super::super::token::generate()));
+        let binaries = home.join("bin");
+        std::fs::create_dir_all(&binaries).unwrap();
+        std::fs::write(binaries.join("Everything.exe"), []).unwrap();
+        std::fs::write(binaries.join("es.exe"), []).unwrap();
+        let engine = Everything::new(binaries, home.join("state"), false).unwrap();
+        let users = [PathBuf::from(r"C:\Users")];
+        let drive = [PathBuf::from(r"C:\")];
+        assert_eq!(
+            engine.folder_scope_id(&users),
+            engine.folder_scope_id(&users)
+        );
+        assert_ne!(
+            engine.folder_scope_id(&users),
+            engine.folder_scope_id(&drive)
+        );
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
     #[test]
     fn names_are_literals_and_managed_ini_scopes_are_explicit() {
         assert_eq!(literal_pattern(" !foo.[例] "), r"(?i)!foo\.\[例\]");
