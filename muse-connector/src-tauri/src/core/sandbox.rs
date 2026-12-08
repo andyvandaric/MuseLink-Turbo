@@ -21,13 +21,13 @@ use windows_sys::Win32::Foundation::{
     SetHandleInformation, WAIT_OBJECT_0,
 };
 use windows_sys::Win32::Security::Authorization::{
-    ConvertStringSidToSidW, EXPLICIT_ACCESS_W, GRANT_ACCESS, SetEntriesInAclW, TRUSTEE_IS_SID,
-    TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
+    ConvertStringSidToSidW, DENY_ACCESS, EXPLICIT_ACCESS_W, GRANT_ACCESS, SetEntriesInAclW,
+    TRUSTEE_IS_SID, TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
 };
 use windows_sys::Win32::Security::{
-    ACCESS_ALLOWED_ACE, ACL, ACL_SIZE_INFORMATION, AclSizeInformation, CreateRestrictedToken,
-    DACL_SECURITY_INFORMATION, DISABLE_MAX_PRIVILEGE, EqualSid, GetAce, GetAclInformation,
-    GetKernelObjectSecurity, GetSecurityDescriptorDacl, GetTokenInformation,
+    ACCESS_ALLOWED_ACE, ACCESS_DENIED_ACE, ACL, ACL_SIZE_INFORMATION, AclSizeInformation,
+    CreateRestrictedToken, DACL_SECURITY_INFORMATION, DISABLE_MAX_PRIVILEGE, EqualSid, GetAce,
+    GetAclInformation, GetKernelObjectSecurity, GetSecurityDescriptorDacl, GetTokenInformation,
     InitializeSecurityDescriptor, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES,
     SECURITY_DESCRIPTOR, SID_AND_ATTRIBUTES, SetKernelObjectSecurity, SetSecurityDescriptorDacl,
     SetTokenInformation, TOKEN_ADJUST_DEFAULT, TOKEN_ASSIGN_PRIMARY, TOKEN_DEFAULT_DACL,
@@ -35,10 +35,11 @@ use windows_sys::Win32::Security::{
     WRITE_RESTRICTED,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    CreateFileW, DELETE, FILE_ALL_ACCESS, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_REPARSE_POINT,
-    FILE_DELETE_CHILD, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
-    FILE_GENERIC_EXECUTE, FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_SHARE_DELETE,
-    FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING, READ_CONTROL, WRITE_DAC,
+    CreateFileW, DELETE, FILE_ALL_ACCESS, FILE_APPEND_DATA, FILE_ATTRIBUTE_NORMAL,
+    FILE_ATTRIBUTE_REPARSE_POINT, FILE_DELETE_CHILD, FILE_FLAG_BACKUP_SEMANTICS,
+    FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_EXECUTE, FILE_GENERIC_READ, FILE_GENERIC_WRITE,
+    FILE_READ_DATA, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_WRITE_ATTRIBUTES,
+    FILE_WRITE_DATA, FILE_WRITE_EA, OPEN_EXISTING, READ_CONTROL, WRITE_DAC, WRITE_OWNER,
 };
 use windows_sys::Win32::System::Pipes::CreatePipe;
 use windows_sys::Win32::System::Threading::{
@@ -63,6 +64,20 @@ const SUB_CONTAINERS_AND_OBJECTS_INHERIT_FLAG: u32 =
     OBJECT_INHERIT_ACE_FLAG | CONTAINER_INHERIT_ACE_FLAG;
 const SANDBOX_WRITE_MASK: u32 =
     FILE_GENERIC_READ | FILE_GENERIC_WRITE | FILE_GENERIC_EXECUTE | DELETE | FILE_DELETE_CHILD;
+/// Deny mask for `.git/hooks` (and its existing files) and `.git/config`,
+/// applied to the workspace's sandbox-only synthetic SID: write, delete,
+/// permission-change and rename rights are denied (READ_CONTROL /
+/// SYNCHRONIZE deliberately untouched), with zero side effects for ordinary
+/// user processes. (Merge #3 item 2, layer (b) — ADAPT of upstream e52ac2a.)
+const SANDBOX_HOOKS_DENY_MASK: u32 = FILE_WRITE_DATA
+    | FILE_APPEND_DATA
+    | FILE_WRITE_EA
+    | FILE_WRITE_ATTRIBUTES
+    | DELETE
+    | FILE_DELETE_CHILD
+    | WRITE_DAC
+    | WRITE_OWNER;
+const MAX_GIT_GUARD_HANDLES: usize = 64;
 
 const DEFAULT_EXEC_MEMORY_MIN_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 const DEFAULT_EXEC_MEMORY_MAX_BYTES: u64 = 16 * 1024 * 1024 * 1024;
@@ -137,6 +152,12 @@ pub(crate) struct SpawnedProcess {
     job: ChildJob,
     pub(crate) stdout: Option<File>,
     pub(crate) stderr: Option<File>,
+    /// Read-only share-lock handles (no FILE_SHARE_DELETE) held for the
+    /// sandboxed child's lifetime: the kernel blocks rename/delete of `.git`,
+    /// `.git/hooks`, `.git/config` and existing hook files while held, and
+    /// they close automatically when the process struct drops — zero residue
+    /// on the host. (Merge #3 item 2, layer (b).)
+    _git_guard_handles: Vec<OwnedHandle>,
 }
 
 impl SpawnedProcess {
@@ -307,19 +328,19 @@ pub(crate) fn spawn(
     cancel: Option<&AtomicBool>,
 ) -> io::Result<SpawnedProcess> {
     std::fs::create_dir_all(&config.temp_dir)?;
-    let sandbox_sid = if config.sandboxed {
-        let sid = if config.write_workspace {
+    let (sandbox_sid, git_guard_handles) = if config.sandboxed {
+        let (sid, guards) = if config.write_workspace {
             let sid = LocalSid::for_workspace(&config.cwd)?;
-            ensure_sandbox_write_access(&config.cwd, sid.0, cancel)?;
-            sid
+            let guards = ensure_sandbox_write_access(&config.cwd, sid.0, cancel)?;
+            (sid, guards)
         } else {
             // 纯只读命令使用单任务临时目录派生 SID，连工作区本身也保持只读
-            LocalSid::for_workspace(&config.temp_dir)?
+            (LocalSid::for_workspace(&config.temp_dir)?, Vec::new())
         };
         apply_sandbox_ace_single(&config.temp_dir, sid.0, true)?;
-        Some(sid)
+        (Some(sid), guards)
     } else {
-        None
+        (None, Vec::new())
     };
     if cancel.is_some_and(|c| c.load(Ordering::Acquire)) {
         return Err(io::Error::new(io::ErrorKind::Interrupted, "cancelled"));
@@ -414,6 +435,7 @@ pub(crate) fn spawn(
         job,
         stdout: Some(File::from(stdout_read)),
         stderr: Some(File::from(stderr_read)),
+        _git_guard_handles: git_guard_handles,
     })
 }
 
@@ -627,22 +649,25 @@ fn ensure_sandbox_write_access(
     dir: &Path,
     sid: PSID,
     cancel: Option<&AtomicBool>,
-) -> io::Result<()> {
+) -> io::Result<Vec<OwnedHandle>> {
     if check_sandbox_ace_single(dir, sid, true)? {
-        return Ok(());
+        return protect_git_hooks(dir, sid, cancel);
     }
     let _guard = ACL_PREP_LOCK.get_or_init(|| Mutex::new(())).lock().unwrap();
     if cancel.is_some_and(|c| c.load(Ordering::Acquire)) {
         return Err(io::Error::new(io::ErrorKind::Interrupted, "cancelled"));
     }
     if check_sandbox_ace_single(dir, sid, true)? {
-        return Ok(());
+        return protect_git_hooks(dir, sid, cancel);
     }
 
     // 1) 先以非递归方式给目标目录本身加上可继承 (OI)(CI) ACE（<1ms），新建文件与子目录即刻生效。
     apply_sandbox_ace_single(dir, sid, true)?;
 
-    // 2) 在时间与条目预算内按层补齐现有项目子项的 ACE（跳过重解析点与巨型依赖/缓存目录），随时响应取消。
+    // 2) 在时间与条目预算内按层补齐现有项目子项的 ACE（跳过重解析点、.git/hooks、.git/config 与巨型依赖/缓存目录），随时响应取消。
+    let git_dir = dir.join(".git");
+    let git_hooks_dir = git_dir.join("hooks");
+    let git_config_file = git_dir.join("config");
     let deadline = Instant::now() + MAX_ACL_PREP_TIME;
     let mut visited = 0usize;
     let mut queue = VecDeque::new();
@@ -666,6 +691,11 @@ fn ensure_sandbox_write_access(
                 break;
             }
             let path = entry.path();
+            if is_same_windows_path(&path, &git_hooks_dir)
+                || is_same_windows_path(&path, &git_config_file)
+            {
+                continue;
+            }
             let Ok(meta) = std::fs::symlink_metadata(&path) else {
                 continue;
             };
@@ -684,7 +714,119 @@ fn ensure_sandbox_write_access(
             }
         }
     }
-    Ok(())
+    protect_git_hooks(dir, sid, cancel)
+}
+
+fn is_same_windows_path(a: &Path, b: &Path) -> bool {
+    strip_verbatim(a)
+        .trim_end_matches(['\\', '/'])
+        .eq_ignore_ascii_case(strip_verbatim(b).trim_end_matches(['\\', '/']))
+}
+
+/// Open an object with a data/list read handle and deliberately WITHOUT
+/// FILE_SHARE_DELETE: while the handle is held, the Windows kernel itself
+/// refuses any delete or rename of the object, without impeding normal
+/// reads or ordinary child writes elsewhere.
+fn open_no_delete_guard(path: &Path) -> io::Result<OwnedHandle> {
+    let wide = to_wide(&strip_verbatim(path));
+    // A real data/directory-list read right (FILE_READ_DATA) is required:
+    // a metadata-only FILE_READ_ATTRIBUTES handle is skipped by the
+    // kernel's share-access check and cannot block delete/rename.
+    let handle = unsafe {
+        CreateFileW(
+            wide.as_ptr(),
+            FILE_READ_DATA,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            null(),
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+            null_mut(),
+        )
+    };
+    if handle == INVALID_HANDLE_VALUE || handle.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(unsafe { OwnedHandle::from_raw_handle(handle) })
+}
+
+/// Protect the workspace root's `<dir>/.git`, `<dir>/.git/config` and
+/// `<dir>/.git/hooks` (plus existing hook entries):
+/// 1) DENY_ACCESS write ACEs for this workspace's sandbox-only SID on
+///    `.git/hooks` (inheritable) and `.git/config` — the kernel blocks any
+///    create/overwrite from inside the sandbox, with zero side effects for
+///    ordinary user processes;
+/// 2) no-FILE_SHARE_DELETE guard handles (released automatically when the
+///    spawned process struct drops) block delete/rename of `.git`,
+///    `.git/hooks`, `.git/config` and existing hook files for the child's
+///    lifetime, while normal git reads/writes of e.g. `.git/index.lock`
+///    stay unaffected. (Merge #3 item 2, layer (b).)
+fn protect_git_hooks(
+    dir: &Path,
+    sid: PSID,
+    cancel: Option<&AtomicBool>,
+) -> io::Result<Vec<OwnedHandle>> {
+    let mut guards = Vec::new();
+    let git_dir = dir.join(".git");
+    let Ok(git_meta) = std::fs::symlink_metadata(&git_dir) else {
+        return Ok(guards);
+    };
+    if (git_meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0 || !git_meta.is_dir() {
+        return Ok(guards);
+    }
+    guards.push(open_no_delete_guard(&git_dir)?);
+
+    let git_config = git_dir.join("config");
+    if let Ok(cfg_meta) = std::fs::symlink_metadata(&git_config)
+        && (cfg_meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) == 0
+        && cfg_meta.is_file()
+    {
+        apply_sandbox_deny_ace_single(&git_config, sid, SANDBOX_HOOKS_DENY_MASK, false)?;
+        guards.push(open_no_delete_guard(&git_config)?);
+    }
+
+    let hooks_dir = git_dir.join("hooks");
+    let Ok(hooks_meta) = std::fs::symlink_metadata(&hooks_dir) else {
+        return Ok(guards);
+    };
+    if (hooks_meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0 || !hooks_meta.is_dir() {
+        return Ok(guards);
+    }
+    apply_sandbox_deny_ace_single(&hooks_dir, sid, SANDBOX_HOOKS_DENY_MASK, true)?;
+    guards.push(open_no_delete_guard(&hooks_dir)?);
+
+    let mut visited = 0usize;
+    let mut queue = VecDeque::new();
+    queue.push_back(hooks_dir);
+    while let Some(current) = queue.pop_front() {
+        if cancel.is_some_and(|c| c.load(Ordering::Acquire)) {
+            return Err(io::Error::new(io::ErrorKind::Interrupted, "cancelled"));
+        }
+        let entries = std::fs::read_dir(&current)?;
+        for entry in entries {
+            if cancel.is_some_and(|c| c.load(Ordering::Acquire)) {
+                return Err(io::Error::new(io::ErrorKind::Interrupted, "cancelled"));
+            }
+            if visited >= MAX_ACL_PREP_ENTRIES {
+                break;
+            }
+            let entry = entry?;
+            let path = entry.path();
+            let meta = std::fs::symlink_metadata(&path)?;
+            if (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+                continue;
+            }
+            visited += 1;
+            let is_dir = meta.is_dir();
+            apply_sandbox_deny_ace_single(&path, sid, SANDBOX_HOOKS_DENY_MASK, is_dir)?;
+            if guards.len() < MAX_GIT_GUARD_HANDLES {
+                guards.push(open_no_delete_guard(&path)?);
+            }
+            if is_dir {
+                queue.push_back(path);
+            }
+        }
+    }
+    Ok(guards)
 }
 
 fn is_heavy_skip_dir(name: &OsStr) -> bool {
@@ -830,6 +972,111 @@ fn apply_sandbox_ace_single(path: &Path, sid: PSID, is_dir: bool) -> io::Result<
         unsafe { LocalFree(new_dacl as HLOCAL) };
     }
     apply_res
+}
+
+fn apply_sandbox_deny_ace_single(
+    path: &Path,
+    sid: PSID,
+    deny_mask: u32,
+    inherit: bool,
+) -> io::Result<()> {
+    let handle = open_for_acl(path, true)?;
+    let (_sd_buf, old_dacl) = read_handle_dacl(handle.as_raw_handle())?;
+    if unsafe { dacl_denies_sandbox_sid(old_dacl, sid, deny_mask, inherit) } {
+        return Ok(());
+    }
+
+    let ea = EXPLICIT_ACCESS_W {
+        grfAccessPermissions: deny_mask,
+        grfAccessMode: DENY_ACCESS,
+        grfInheritance: if inherit {
+            SUB_CONTAINERS_AND_OBJECTS_INHERIT_FLAG
+        } else {
+            0
+        },
+        Trustee: TRUSTEE_W {
+            pMultipleTrustee: null_mut(),
+            MultipleTrusteeOperation: 0,
+            TrusteeForm: TRUSTEE_IS_SID,
+            TrusteeType: TRUSTEE_IS_UNKNOWN,
+            ptstrName: sid.cast(),
+        },
+    };
+    let mut new_dacl: *mut ACL = null_mut();
+    let set_acl_status = unsafe { SetEntriesInAclW(1, &ea, old_dacl, &mut new_dacl) };
+    if set_acl_status != ERROR_SUCCESS {
+        return Err(io::Error::from_raw_os_error(set_acl_status as i32));
+    }
+
+    let mut sd: SECURITY_DESCRIPTOR = unsafe { std::mem::zeroed() };
+    let sd_ptr: PSECURITY_DESCRIPTOR = (&mut sd as *mut SECURITY_DESCRIPTOR).cast();
+    let apply_res = unsafe {
+        if InitializeSecurityDescriptor(sd_ptr, SECURITY_DESCRIPTOR_REVISION) == 0 {
+            Err(io::Error::last_os_error())
+        } else if SetSecurityDescriptorDacl(sd_ptr, 1, new_dacl, 0) == 0 {
+            Err(io::Error::last_os_error())
+        } else if SetKernelObjectSecurity(handle.as_raw_handle(), DACL_SECURITY_INFORMATION, sd_ptr)
+            == 0
+        {
+            Err(io::Error::last_os_error())
+        } else {
+            Ok(())
+        }
+    };
+    if !new_dacl.is_null() {
+        unsafe { LocalFree(new_dacl as HLOCAL) };
+    }
+    apply_res
+}
+
+unsafe fn dacl_denies_sandbox_sid(
+    dacl: *const ACL,
+    sid: PSID,
+    required_mask: u32,
+    require_inherit: bool,
+) -> bool {
+    if dacl.is_null() {
+        return false;
+    }
+    let mut info: ACL_SIZE_INFORMATION = unsafe { std::mem::zeroed() };
+    if unsafe {
+        GetAclInformation(
+            dacl,
+            (&mut info as *mut ACL_SIZE_INFORMATION).cast(),
+            std::mem::size_of::<ACL_SIZE_INFORMATION>() as u32,
+            AclSizeInformation,
+        )
+    } == 0
+    {
+        return false;
+    }
+    for index in 0..info.AceCount {
+        let mut ace_ptr: *mut std::ffi::c_void = null_mut();
+        if unsafe { GetAce(dacl, index, &mut ace_ptr) } == 0 || ace_ptr.is_null() {
+            continue;
+        }
+        let ace = unsafe { &*(ace_ptr as *const ACCESS_DENIED_ACE) };
+        // ACCESS_DENIED_ACE_TYPE == 1
+        if ace.Header.AceType != 1 {
+            continue;
+        }
+        if require_inherit {
+            let inherit = u32::from(ace.Header.AceFlags);
+            if inherit & SUB_CONTAINERS_AND_OBJECTS_INHERIT_FLAG
+                != SUB_CONTAINERS_AND_OBJECTS_INHERIT_FLAG
+            {
+                continue;
+            }
+        }
+        if (ace.Mask & required_mask) != required_mask {
+            continue;
+        }
+        let ace_sid = std::ptr::addr_of!(ace.SidStart) as PSID;
+        if unsafe { EqualSid(ace_sid, sid) } != 0 {
+            return true;
+        }
+    }
+    false
 }
 
 unsafe fn dacl_grants_sandbox_sid(dacl: *const ACL, sid: PSID, require_inherit: bool) -> bool {
@@ -1281,6 +1528,183 @@ mod tests {
             !parent_escape.exists(),
             "child workspace escaped into previously-sandboxed parent directory!"
         );
+    }
+
+    #[test]
+    fn write_restricted_sandbox_protects_git_hooks_and_git_dir() {
+        let base = std::env::temp_dir().join(format!("muse-win-git-hooks-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let workspace = base.join("workspace");
+        let temp_dir = base.join("temp");
+        std::fs::create_dir_all(&workspace).unwrap();
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        struct Cleanup(PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let _cleanup = Cleanup(base.clone());
+
+        let cmd_exe = system_executable(r"System32\cmd.exe").unwrap();
+        let run_cmd = |script: &str| {
+            let proc = spawn(
+                &SpawnConfig {
+                    application: cmd_exe.clone(),
+                    command_line: format!(
+                        "{} /d /s /c \"{script}\"",
+                        quote_windows_arg(&strip_verbatim(&cmd_exe))
+                    ),
+                    cwd: workspace.clone(),
+                    temp_dir: temp_dir.clone(),
+                    sandboxed: true,
+                    write_workspace: true,
+                    limits: JobLimits {
+                        memory_bytes: Some(default_exec_memory_bytes()),
+                        max_processes: Some(DEFAULT_EXEC_MAX_PROCESSES),
+                    },
+                },
+                None,
+            )
+            .unwrap();
+            proc.wait_timeout(20_000)
+                .unwrap()
+                .expect("sandboxed cmd.exe timed out")
+        };
+
+        // 1) Warm-up run in a workspace with no .git yet, so the directory
+        //    takes the ACL fast path; then create .git/hooks and .git/config
+        //    and verify the fast path does not skip the protection.
+        assert_eq!(run_cmd("echo warm> warm.txt && del warm.txt"), 0);
+
+        let git_dir = workspace.join(".git");
+        let hooks_dir = git_dir.join("hooks");
+        let git_config = git_dir.join("config");
+        let existing_hook = hooks_dir.join("pre-push");
+        let new_hook = hooks_dir.join("pre-commit");
+        std::fs::create_dir_all(&hooks_dir).unwrap();
+        std::fs::write(&existing_hook, "#!/bin/sh\necho keep\n").unwrap();
+        std::fs::write(&git_config, "[core]\n\trepositoryformatversion = 0\n").unwrap();
+
+        // 2) Creating, overwriting, or deleting .git/hooks files and
+        //    tampering with .git/config are all blocked.
+        assert_ne!(run_cmd(r"echo blocked> .git\hooks\pre-commit"), 0);
+        assert!(
+            !new_hook.exists(),
+            "sandbox must block creating .git/hooks/pre-commit"
+        );
+
+        assert_ne!(run_cmd(r"echo overwritten> .git\hooks\pre-push"), 0);
+        assert_eq!(
+            std::fs::read_to_string(&existing_hook).unwrap(),
+            "#!/bin/sh\necho keep\n",
+            "sandbox must block overwriting existing .git/hooks/pre-push"
+        );
+
+        assert_ne!(run_cmd(r"echo hooksPath=evil>> .git\config"), 0);
+        assert!(
+            !std::fs::read_to_string(&git_config)
+                .unwrap()
+                .contains("hooksPath"),
+            "sandbox must block modifying .git/config"
+        );
+
+        // cmd.exe's builtin del can still exit 0 on a sharing violation, so
+        // check file survival here and use PowerShell Remove-Item for the
+        // nonzero-exit assertion.
+        let _ = run_cmd(r"del /f /q .git\hooks\pre-push");
+        assert!(
+            existing_hook.exists(),
+            "sandbox must block deleting .git/hooks/pre-push via cmd del"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&existing_hook).unwrap(),
+            "#!/bin/sh\necho keep\n",
+            "existing .git/hooks/pre-push content must stay intact"
+        );
+
+        // 3) PowerShell Set-Content / Remove-Item against .git/hooks blocked.
+        if let Ok(ps_exe) = system_executable(r"System32\WindowsPowerShell\v1.0\powershell.exe") {
+            let run_ps = |ps_cmd: &str| {
+                let ps_proc = spawn(
+                    &SpawnConfig {
+                        application: ps_exe.clone(),
+                        command_line: build_windows_cmdline(
+                            &strip_verbatim(&ps_exe),
+                            &[
+                                "-NoProfile".into(),
+                                "-NonInteractive".into(),
+                                "-Command".into(),
+                                ps_cmd.into(),
+                            ],
+                        ),
+                        cwd: workspace.clone(),
+                        temp_dir: temp_dir.clone(),
+                        sandboxed: true,
+                        write_workspace: true,
+                        limits: JobLimits {
+                            memory_bytes: Some(default_exec_memory_bytes()),
+                            max_processes: Some(DEFAULT_EXEC_MAX_PROCESSES),
+                        },
+                    },
+                    None,
+                )
+                .unwrap();
+                ps_proc
+                    .wait_timeout(45_000)
+                    .unwrap()
+                    .expect("sandboxed powershell.exe timed out")
+            };
+
+            let ps_write_code = run_ps(
+                r"Set-Content -Path '.\.git\hooks\pre-commit' -Value 'blocked' -ErrorAction Stop",
+            );
+            assert_ne!(
+                ps_write_code, 0,
+                "sandboxed powershell must not write .git/hooks"
+            );
+            assert!(
+                !new_hook.exists(),
+                "powershell created .git/hooks/pre-commit"
+            );
+
+            let ps_del_code = run_ps(
+                r"Remove-Item -LiteralPath '.\.git\hooks\pre-push' -Force -ErrorAction Stop",
+            );
+            assert_ne!(
+                ps_del_code, 0,
+                "sandboxed powershell must not delete .git/hooks/pre-push"
+            );
+            assert!(
+                existing_hook.exists(),
+                "powershell deleted .git/hooks/pre-push"
+            );
+        }
+
+        // 4) Renaming .git/hooks or .git itself cannot bypass the protection.
+        assert_ne!(run_cmd(r"ren .git\hooks hooks.bak"), 0);
+        assert!(hooks_dir.is_dir());
+        assert!(!git_dir.join("hooks.bak").exists());
+
+        assert_ne!(run_cmd(r"ren .git .git.bak"), 0);
+        assert!(git_dir.is_dir());
+        assert!(!workspace.join(".git.bak").exists());
+
+        // 5) Ordinary file writes/deletes, .git/index.lock churn, and reading
+        //    .git/config are unaffected.
+        assert_eq!(
+            run_cmd(
+                r"echo ok> normal.txt && del normal.txt && echo lock> .git\index.lock && del .git\index.lock && type .git\config > nul"
+            ),
+            0
+        );
+
+        // 6) After the child exits the guard handles are released: the host
+        //    user process has full, side-effect-free access again.
+        std::fs::write(&new_hook, "host-user-ok").unwrap();
+        assert_eq!(std::fs::read_to_string(&new_hook).unwrap(), "host-user-ok");
+        std::fs::remove_file(&existing_hook).unwrap();
+        assert!(!existing_hook.exists());
     }
 
     #[test]

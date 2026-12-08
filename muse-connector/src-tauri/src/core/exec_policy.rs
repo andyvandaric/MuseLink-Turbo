@@ -663,6 +663,8 @@ fn inspect_shell_high_risk(command: &str) -> Vec<&'static str> {
         || lower.contains("/.ssh")
         || lower.contains("\\.aws")
         || lower.contains("\\.gnupg")
+        || lower.contains(".git/hooks")
+        || lower.contains(".git\\hooks")
         || lower.contains("\\startup")
     {
         push("sensitive_path");
@@ -916,6 +918,27 @@ mod tests {
         assert_eq!(escape_verdict.tier, RiskTier::Always);
         assert!(!escape_verdict.allow_session);
         assert!(escape_verdict.risk_tags.contains(&"path_escape_attempt"));
+    }
+
+    #[test]
+    fn git_hooks_writes_are_sensitive_path() {
+        // Merge #3 item 2, layer (a): a command that writes into .git/hooks
+        // plants code that later runs OUTSIDE the sandbox under plain git —
+        // both separator forms must trip the sensitive-path denylist.
+        for cmd in [
+            r#"Set-Content .git\hooks\pre-commit "x""#,
+            "echo hi > .git/hooks/pre-commit",
+        ] {
+            let req = req_ps(cmd);
+            let verdict = evaluate(&req, false);
+            assert_eq!(verdict.tier, RiskTier::Always, "cmd {cmd}");
+            assert!(!verdict.allow_session, "cmd {cmd}");
+            assert!(
+                verdict.risk_tags.contains(&"sensitive_path"),
+                "cmd {cmd}: {:?}",
+                verdict.risk_tags
+            );
+        }
     }
 
     fn req_ps(command: &str) -> ValidatedExec {
