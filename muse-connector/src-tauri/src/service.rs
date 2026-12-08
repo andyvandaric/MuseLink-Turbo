@@ -894,6 +894,9 @@ impl ServiceController {
                 "The file permissions changed; review them and save again.",
             ));
         }
+        for root in policy.roots.values_mut() {
+            *root = crate::core::config::normalize_host_home_prefix(root.clone());
+        }
         self.access.validate(&policy)?;
         if !edit.is_some_and(|edit| edit.enable_all_operations)
             && let Some(saved) = saved.as_ref().filter(|saved| saved.mode != policy.mode)
