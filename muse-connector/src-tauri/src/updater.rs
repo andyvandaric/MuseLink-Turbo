@@ -1382,6 +1382,11 @@ mod tests {
         let log_path = dir.join("server.log");
         let logs = Audit::runtime(log_path.clone());
 
+        // Re-pin: parallel tests re-seed the global language cell;
+        // the check snapshots it at entry, so pin right before each call.
+        // (This first call was the one missing its pin; the three calls
+        // below already had theirs.)
+        crate::profile::set_current_language(crate::profile::Language::Chinese);
         let newer = check_static_manifest_from_endpoint(
             &format!("http://{addr}/newer.json"),
             "0.3.1".into(),

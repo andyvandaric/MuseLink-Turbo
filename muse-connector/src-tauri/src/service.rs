@@ -7561,6 +7561,11 @@ mod tests {
         // (Chinese) that was current when open_inner was entered.
         let profile = profile();
         let home = profile.home.clone();
+        // The language cell is process-global: save it and restore it before
+        // returning, so this test never leaks a language change into
+        // parallel tests (the updater manifest test pins Chinese before each
+        // check and reads the ambient language for its first call).
+        let previous_language = crate::profile::current_language();
         std::fs::create_dir_all(&home).unwrap();
         // Save a Japanese UI preference, then corrupt file-access.json so
         // AccessRuntime::open fails early during startup.
@@ -7587,6 +7592,7 @@ mod tests {
 
         controller.shutdown().await;
         drop(controller);
+        crate::profile::set_current_language(previous_language);
         let _ = std::fs::remove_dir_all(&home);
     }
 }

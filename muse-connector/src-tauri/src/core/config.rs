@@ -465,7 +465,11 @@ mod tests {
 
         use crate::core::access::{AccessPolicy, GrantScope, ScopeMode};
 
-        let root = std::env::temp_dir().join(format!(
+        // Upstream e337f71: canonicalize the temp_dir base — on CI runners
+        // temp_dir() returns the 8.3 short form (RUNNER~1) while canonicalize
+        // returns the long form (runneradmin), so the expected path built
+        // from the raw temp_dir never matches the canonicalized result.
+        let root = canonical_host_dir(std::env::temp_dir()).join(format!(
             "muse-home-prefix-{}",
             crate::core::token::generate()
         ));
