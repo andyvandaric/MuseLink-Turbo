@@ -145,6 +145,18 @@ impl ServiceController {
         Self::open_inner(profile, None)
     }
     fn open_inner(profile: RuntimeProfile, port_override: Option<u16>) -> Arc<Self> {
+        // Language first: seed from the system locale, then load the desktop
+        // state early and switch to the saved language BEFORE any store is
+        // opened, so cold-start configuration/access errors are reported in
+        // the user's saved language instead of falling back to the default.
+        // (Merge #3 item 4 — startup-locale hardening from upstream 22fff16.)
+        crate::profile::set_current_language(Language::detect_system());
+        let desktop_result = profile.load_desktop_with_meta();
+        let (mut desktop, desktop_error, legacy_api_explicit) = match desktop_result {
+            Ok((state, explicit)) => (state, None, explicit),
+            Err(error) => (DesktopState::default(), Some(error), false),
+        };
+        crate::profile::set_current_language(desktop.language);
         let initialization = profile.initialize_development().err();
         let loaded = BridgeConfig::load_from(&profile.config_path()).and_then(|mut config| {
             profile
@@ -158,18 +170,12 @@ impl ServiceController {
         let loaded_token = token::load(&profile.token_path());
         let legacy_config_loaded = loaded.is_ok();
         let initialized = legacy_config_loaded && loaded_token.is_ok();
-        let desktop_result = profile.load_desktop_with_meta();
         let is_missing = |error: &std::io::Error| error.kind() == std::io::ErrorKind::NotFound;
         let fresh_setup = initialization.is_none()
             && loaded.as_ref().is_err_and(is_missing)
             && loaded_token.as_ref().is_err_and(is_missing)
             && matches!(profile.state_path().try_exists(), Ok(false));
         let (access, access_error) = AccessRuntime::open(&profile);
-        let (mut desktop, desktop_error, legacy_api_explicit) = match desktop_result {
-            Ok((state, explicit)) => (state, None, explicit),
-            Err(error) => (DesktopState::default(), Some(error), false),
-        };
-        crate::profile::set_current_language(desktop.language);
         if initialization.is_none()
             && access_error.is_none()
             && desktop_error.is_none()
@@ -7543,5 +7549,44 @@ mod tests {
         .await
         .unwrap_err();
         assert!(err.contains("stage=connect"), "unexpected error: {err}");
+    }
+
+    #[tokio::test]
+    async fn early_startup_access_error_uses_saved_desktop_language() {
+        // Merge #3 item 4 — startup-locale hardening (upstream 22fff16),
+        // fork form: the fork's ja slot for this access error currently
+        // carries the English rendering, so the discriminating assertion is
+        // that the error comes out in the SAVED language's slot (Japanese ->
+        // the English rendering) and NOT in the stale thread language
+        // (Chinese) that was current when open_inner was entered.
+        let profile = profile();
+        let home = profile.home.clone();
+        std::fs::create_dir_all(&home).unwrap();
+        // Save a Japanese UI preference, then corrupt file-access.json so
+        // AccessRuntime::open fails early during startup.
+        let mut desktop = crate::profile::DesktopState::default();
+        desktop.language = Language::Japanese;
+        profile.save_desktop(&desktop).unwrap();
+        std::fs::write(home.join("file-access.json"), "{corrupted").unwrap();
+
+        // Simulate a cold start whose thread language is still Chinese.
+        crate::profile::set_current_language(Language::Chinese);
+        let controller = ServiceController::open_inner(profile, Some(0));
+        let setup_error = controller
+            .snapshot()
+            .setup_error
+            .expect("corrupted file-access.json should surface setup_error");
+        assert!(
+            setup_error.contains("Could not read the local file authorization configuration"),
+            "expected the saved-language rendering of the early startup error, got: {setup_error:?}"
+        );
+        assert!(
+            !setup_error.contains("无法读取本机文件授权配置"),
+            "early startup error must not use the stale thread language: {setup_error:?}"
+        );
+
+        controller.shutdown().await;
+        drop(controller);
+        let _ = std::fs::remove_dir_all(&home);
     }
 }
