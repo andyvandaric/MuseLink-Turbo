@@ -45,6 +45,7 @@ async fn real_http_preserves_encoding_and_audits_wrong_methods() {
     std::fs::create_dir_all(&root).unwrap();
     let cfg = BridgeConfig {
         port: 0,
+        exec_memory_limit_mb: None,
         read_only: false,
         roots: [("r".into(), root.clone())].into(),
     };

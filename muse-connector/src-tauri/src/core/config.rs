@@ -8,10 +8,23 @@ use serde::{Deserialize, Serialize};
 
 pub const DEFAULT_PORT: u16 = 18790;
 
+pub const MIN_EXEC_MEMORY_LIMIT_MB: u64 = 512;
+pub const MAX_EXEC_MEMORY_LIMIT_MB: u64 = 262_144;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BridgeConfig {
     #[serde(default = "default_port")]
     pub port: u16,
+    /// Optional local sandbox exec memory commit limit (MiB, local
+    /// `config.json` only):
+    /// - unset (`None`): a safe default derived from host physical memory
+    ///   (4-16 GiB);
+    /// - `Some(0)`: no JobObject memory commit limit inside the sandbox
+    ///   (`KILL_ON_JOB_CLOSE` and the process-count/timeout limits remain);
+    /// - `Some(mb)`: clamped to `512 MiB ..= 256 GiB`.
+    /// Explicitly approved `unsandboxed` commands get no memory commit limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exec_memory_limit_mb: Option<u64>,
     #[serde(default)]
     pub read_only: bool,
     #[serde(default)]
@@ -31,6 +44,7 @@ impl Default for BridgeConfig {
         }
         Self {
             port: DEFAULT_PORT,
+            exec_memory_limit_mb: None,
             read_only: true,
             roots,
         }
@@ -57,6 +71,20 @@ pub fn audit_path() -> PathBuf {
 }
 
 impl BridgeConfig {
+    pub fn resolve_exec_memory_limit_bytes(
+        configured_mb: Option<u64>,
+        default_bytes: u64,
+    ) -> Option<u64> {
+        match configured_mb {
+            None => Some(default_bytes),
+            Some(0) => None,
+            Some(mb) => Some(
+                mb.clamp(MIN_EXEC_MEMORY_LIMIT_MB, MAX_EXEC_MEMORY_LIMIT_MB)
+                    .saturating_mul(1024 * 1024),
+            ),
+        }
+    }
+
     pub fn load() -> std::io::Result<Self> {
         Self::load_from(&config_path())
     }
@@ -153,6 +181,31 @@ fn expand_path(path: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exec_memory_limit_resolves_default_zero_and_clamped_values() {
+        let default_bytes = 8 * 1024 * 1024 * 1024u64;
+        assert_eq!(
+            BridgeConfig::resolve_exec_memory_limit_bytes(None, default_bytes),
+            Some(default_bytes)
+        );
+        assert_eq!(
+            BridgeConfig::resolve_exec_memory_limit_bytes(Some(0), default_bytes),
+            None
+        );
+        assert_eq!(
+            BridgeConfig::resolve_exec_memory_limit_bytes(Some(64), default_bytes),
+            Some(MIN_EXEC_MEMORY_LIMIT_MB * 1024 * 1024)
+        );
+        assert_eq!(
+            BridgeConfig::resolve_exec_memory_limit_bytes(Some(12_288), default_bytes),
+            Some(12_288 * 1024 * 1024)
+        );
+        assert_eq!(
+            BridgeConfig::resolve_exec_memory_limit_bytes(Some(999_999), default_bytes),
+            Some(MAX_EXEC_MEMORY_LIMIT_MB * 1024 * 1024)
+        );
+    }
     #[test]
     fn legacy_defaults_and_unknown_fields_survive_atomic_save() {
         let dir =

@@ -790,6 +790,7 @@ impl RuntimeProfile {
             std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
             let cfg = BridgeConfig {
                 port: 18795,
+                exec_memory_limit_mb: None,
                 read_only: true,
                 roots: [("development".into(), root)].into(),
             };
@@ -1003,6 +1004,7 @@ mod tests {
         roots.insert("outside".to_string(), std::env::temp_dir());
         let config = BridgeConfig {
             port: 18796,
+            exec_memory_limit_mb: None,
             read_only: true,
             roots,
         };

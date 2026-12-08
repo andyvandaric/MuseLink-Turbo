@@ -235,6 +235,7 @@ impl ServiceController {
             .map(format_io_error);
         let config = loaded.unwrap_or_else(|_| BridgeConfig {
             port: profile.default_port(),
+            exec_memory_limit_mb: None,
             read_only: true,
             roots: Default::default(),
         });
@@ -243,6 +244,7 @@ impl ServiceController {
             token: profile.token_path(),
             audit: profile.home.join("audit.log"),
         };
+        let exec_memory_limit_mb = config.exec_memory_limit_mb;
         let (api, _) = ApiState::new(
             config,
             loaded_token.unwrap_or_else(|_| token::generate()),
@@ -263,6 +265,7 @@ impl ServiceController {
             });
         }
         let exec = ExecRuntime::new(&profile.home, desktop.exec_enabled, access.clone());
+        exec.set_exec_memory_limit_mb(exec_memory_limit_mb);
         exec.attach_audit(Arc::new(ApiAuditSink(api.clone())));
         api.attach_exec(exec.clone());
         let (remote_approval, remote_approval_err) = RemoteApprovalRuntime::open(
@@ -936,8 +939,10 @@ impl ServiceController {
             && policy.mode == ScopeMode::Folders
             && policy.read == GrantScope::Folders
         {
+            let snapshot_cfg = self.api.config_snapshot();
             self.configure(BridgeConfig {
-                port: self.api.config_snapshot().port,
+                port: snapshot_cfg.port,
+                exec_memory_limit_mb: snapshot_cfg.exec_memory_limit_mb,
                 roots: policy.roots.clone(),
                 read_only: true,
             })
@@ -1977,12 +1982,15 @@ impl ServiceController {
         if runtime.api_task.is_some() {
             self.stop_locked(&mut runtime).await?;
         }
+        let next_exec_memory_limit_mb = config.exec_memory_limit_mb;
         if let Err(e) = self.api.update_config(config) {
             if resume {
                 let _ = self.start_locked(&mut runtime).await;
             }
             return Err(e);
         }
+        self.exec
+            .set_exec_memory_limit_mb(next_exec_memory_limit_mb);
         self.legacy_config_loaded.store(true, Ordering::Relaxed);
         if !self.initialized.load(Ordering::Relaxed) {
             if !self.profile.token_path().exists() {
@@ -2010,7 +2018,9 @@ impl ServiceController {
         }
         if resume && let Err(e) = self.start_locked(&mut runtime).await {
             let _ = self.stop_locked(&mut runtime).await;
+            let old_exec_memory_limit_mb = old.exec_memory_limit_mb;
             if self.api.update_config(old).is_ok() {
+                self.exec.set_exec_memory_limit_mb(old_exec_memory_limit_mb);
                 let _ = self.start_locked(&mut runtime).await;
             }
             return Err(msgf(
@@ -2250,8 +2260,10 @@ impl ServiceController {
                         "Save a specific-folder authorization in File Permissions first (the legacy /api only supports specific folders)",
                     ));
                 };
+                let snapshot_cfg = self.api.config_snapshot();
                 let mut config = BridgeConfig {
-                    port: self.api.config_snapshot().port,
+                    port: snapshot_cfg.port,
+                    exec_memory_limit_mb: snapshot_cfg.exec_memory_limit_mb,
                     roots: policy.roots.clone(),
                     read_only: true,
                 };
