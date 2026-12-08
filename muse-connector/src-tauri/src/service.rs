@@ -145,6 +145,18 @@ impl ServiceController {
         Self::open_inner(profile, None)
     }
     fn open_inner(profile: RuntimeProfile, port_override: Option<u16>) -> Arc<Self> {
+        // Language first: seed from the system locale, then load the desktop
+        // state early and switch to the saved language BEFORE any store is
+        // opened, so cold-start configuration/access errors are reported in
+        // the user's saved language instead of falling back to the default.
+        // (Merge #3 item 4 — startup-locale hardening from upstream 22fff16.)
+        crate::profile::set_current_language(Language::detect_system());
+        let desktop_result = profile.load_desktop_with_meta();
+        let (mut desktop, desktop_error, legacy_api_explicit) = match desktop_result {
+            Ok((state, explicit)) => (state, None, explicit),
+            Err(error) => (DesktopState::default(), Some(error), false),
+        };
+        crate::profile::set_current_language(desktop.language);
         let initialization = profile.initialize_development().err();
         let loaded = BridgeConfig::load_from(&profile.config_path()).and_then(|mut config| {
             profile
@@ -158,18 +170,12 @@ impl ServiceController {
         let loaded_token = token::load(&profile.token_path());
         let legacy_config_loaded = loaded.is_ok();
         let initialized = legacy_config_loaded && loaded_token.is_ok();
-        let desktop_result = profile.load_desktop_with_meta();
         let is_missing = |error: &std::io::Error| error.kind() == std::io::ErrorKind::NotFound;
         let fresh_setup = initialization.is_none()
             && loaded.as_ref().is_err_and(is_missing)
             && loaded_token.as_ref().is_err_and(is_missing)
             && matches!(profile.state_path().try_exists(), Ok(false));
         let (access, access_error) = AccessRuntime::open(&profile);
-        let (mut desktop, desktop_error, legacy_api_explicit) = match desktop_result {
-            Ok((state, explicit)) => (state, None, explicit),
-            Err(error) => (DesktopState::default(), Some(error), false),
-        };
-        crate::profile::set_current_language(desktop.language);
         if initialization.is_none()
             && access_error.is_none()
             && desktop_error.is_none()
@@ -235,6 +241,7 @@ impl ServiceController {
             .map(format_io_error);
         let config = loaded.unwrap_or_else(|_| BridgeConfig {
             port: profile.default_port(),
+            exec_memory_limit_mb: None,
             read_only: true,
             roots: Default::default(),
         });
@@ -243,6 +250,7 @@ impl ServiceController {
             token: profile.token_path(),
             audit: profile.home.join("audit.log"),
         };
+        let exec_memory_limit_mb = config.exec_memory_limit_mb;
         let (api, _) = ApiState::new(
             config,
             loaded_token.unwrap_or_else(|_| token::generate()),
@@ -263,6 +271,7 @@ impl ServiceController {
             });
         }
         let exec = ExecRuntime::new(&profile.home, desktop.exec_enabled, access.clone());
+        exec.set_exec_memory_limit_mb(exec_memory_limit_mb);
         exec.attach_audit(Arc::new(ApiAuditSink(api.clone())));
         api.attach_exec(exec.clone());
         let (remote_approval, remote_approval_err) = RemoteApprovalRuntime::open(
@@ -891,6 +900,9 @@ impl ServiceController {
                 "The file permissions changed; review them and save again.",
             ));
         }
+        for root in policy.roots.values_mut() {
+            *root = crate::core::config::normalize_host_home_prefix(root.clone());
+        }
         self.access.validate(&policy)?;
         if !edit.is_some_and(|edit| edit.enable_all_operations)
             && let Some(saved) = saved.as_ref().filter(|saved| saved.mode != policy.mode)
@@ -936,8 +948,10 @@ impl ServiceController {
             && policy.mode == ScopeMode::Folders
             && policy.read == GrantScope::Folders
         {
+            let snapshot_cfg = self.api.config_snapshot();
             self.configure(BridgeConfig {
-                port: self.api.config_snapshot().port,
+                port: snapshot_cfg.port,
+                exec_memory_limit_mb: snapshot_cfg.exec_memory_limit_mb,
                 roots: policy.roots.clone(),
                 read_only: true,
             })
@@ -1977,12 +1991,15 @@ impl ServiceController {
         if runtime.api_task.is_some() {
             self.stop_locked(&mut runtime).await?;
         }
+        let next_exec_memory_limit_mb = config.exec_memory_limit_mb;
         if let Err(e) = self.api.update_config(config) {
             if resume {
                 let _ = self.start_locked(&mut runtime).await;
             }
             return Err(e);
         }
+        self.exec
+            .set_exec_memory_limit_mb(next_exec_memory_limit_mb);
         self.legacy_config_loaded.store(true, Ordering::Relaxed);
         if !self.initialized.load(Ordering::Relaxed) {
             if !self.profile.token_path().exists() {
@@ -2010,7 +2027,9 @@ impl ServiceController {
         }
         if resume && let Err(e) = self.start_locked(&mut runtime).await {
             let _ = self.stop_locked(&mut runtime).await;
+            let old_exec_memory_limit_mb = old.exec_memory_limit_mb;
             if self.api.update_config(old).is_ok() {
+                self.exec.set_exec_memory_limit_mb(old_exec_memory_limit_mb);
                 let _ = self.start_locked(&mut runtime).await;
             }
             return Err(msgf(
@@ -2250,8 +2269,10 @@ impl ServiceController {
                         "Save a specific-folder authorization in File Permissions first (the legacy /api only supports specific folders)",
                     ));
                 };
+                let snapshot_cfg = self.api.config_snapshot();
                 let mut config = BridgeConfig {
-                    port: self.api.config_snapshot().port,
+                    port: snapshot_cfg.port,
+                    exec_memory_limit_mb: snapshot_cfg.exec_memory_limit_mb,
                     roots: policy.roots.clone(),
                     read_only: true,
                 };
@@ -7528,5 +7549,50 @@ mod tests {
         .await
         .unwrap_err();
         assert!(err.contains("stage=connect"), "unexpected error: {err}");
+    }
+
+    #[tokio::test]
+    async fn early_startup_access_error_uses_saved_desktop_language() {
+        // Merge #3 item 4 — startup-locale hardening (upstream 22fff16),
+        // fork form: the fork's ja slot for this access error currently
+        // carries the English rendering, so the discriminating assertion is
+        // that the error comes out in the SAVED language's slot (Japanese ->
+        // the English rendering) and NOT in the stale thread language
+        // (Chinese) that was current when open_inner was entered.
+        let profile = profile();
+        let home = profile.home.clone();
+        // The language cell is process-global: save it and restore it before
+        // returning, so this test never leaks a language change into
+        // parallel tests (the updater manifest test pins Chinese before each
+        // check and reads the ambient language for its first call).
+        let previous_language = crate::profile::current_language();
+        std::fs::create_dir_all(&home).unwrap();
+        // Save a Japanese UI preference, then corrupt file-access.json so
+        // AccessRuntime::open fails early during startup.
+        let mut desktop = crate::profile::DesktopState::default();
+        desktop.language = Language::Japanese;
+        profile.save_desktop(&desktop).unwrap();
+        std::fs::write(home.join("file-access.json"), "{corrupted").unwrap();
+
+        // Simulate a cold start whose thread language is still Chinese.
+        crate::profile::set_current_language(Language::Chinese);
+        let controller = ServiceController::open_inner(profile, Some(0));
+        let setup_error = controller
+            .snapshot()
+            .setup_error
+            .expect("corrupted file-access.json should surface setup_error");
+        assert!(
+            setup_error.contains("Could not read the local file authorization configuration"),
+            "expected the saved-language rendering of the early startup error, got: {setup_error:?}"
+        );
+        assert!(
+            !setup_error.contains("无法读取本机文件授权配置"),
+            "early startup error must not use the stale thread language: {setup_error:?}"
+        );
+
+        controller.shutdown().await;
+        drop(controller);
+        crate::profile::set_current_language(previous_language);
+        let _ = std::fs::remove_dir_all(&home);
     }
 }

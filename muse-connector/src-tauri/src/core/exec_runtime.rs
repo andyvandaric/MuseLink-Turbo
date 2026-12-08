@@ -591,6 +591,7 @@ pub(crate) struct ExecRuntime {
     turbo_store_path: PathBuf,
     enabled: RwLock<bool>,
     approval_ttl_secs: AtomicU64,
+    exec_memory_limit_mb: RwLock<Option<u64>>,
     state: Mutex<State>,
     audit: OnceLock<AuditHandle>,
     notifier: OnceLock<Arc<dyn Fn(ApprovalEvent) + Send + Sync>>,
@@ -668,6 +669,7 @@ impl ExecRuntime {
             turbo_store_path,
             enabled: RwLock::new(initial_enabled),
             approval_ttl_secs: AtomicU64::new(APPROVAL_TTL_LOCAL_SECS),
+            exec_memory_limit_mb: RwLock::new(None),
             state: Mutex::new(State {
                 turbo_grants,
                 ..State::default()
@@ -726,6 +728,14 @@ impl ExecRuntime {
 
     pub(crate) fn approval_ttl(&self) -> Duration {
         Duration::from_secs(self.approval_ttl_secs.load(Ordering::Acquire))
+    }
+
+    pub(crate) fn set_exec_memory_limit_mb(&self, limit_mb: Option<u64>) {
+        *self.exec_memory_limit_mb.write().unwrap() = limit_mb;
+    }
+
+    pub(crate) fn exec_memory_limit_mb(&self) -> Option<u64> {
+        *self.exec_memory_limit_mb.read().unwrap()
     }
 
     pub(crate) fn subscribe_events(&self) -> tokio::sync::watch::Receiver<u64> {
@@ -2148,12 +2158,14 @@ impl ExecRuntime {
         std::thread::spawn(move || {
             let started = Instant::now();
             let job_temp = runtime.temp_root.join(&job_id);
+            let memory_limit_mb = runtime.exec_memory_limit_mb();
             let outcome = run_process(
                 &runtime.access,
                 &token_id,
                 &validated,
                 &workspace_dir,
                 &job_temp,
+                memory_limit_mb,
                 &cancel_flag,
                 Duration::from_secs(validated.timeout_sec),
             );
@@ -2300,12 +2312,14 @@ fn run_process(
     req: &ValidatedExec,
     workspace_dir: &Path,
     job_temp: &Path,
+    memory_limit_mb: Option<u64>,
     cancel: &AtomicBool,
     timeout: Duration,
 ) -> Result<ProcessOutcome, String> {
+    use super::config::BridgeConfig;
     use super::job::JobLimits;
     use super::sandbox::{
-        DEFAULT_EXEC_MAX_PROCESSES, DEFAULT_EXEC_MEMORY_BYTES, SpawnConfig, build_windows_cmdline,
+        DEFAULT_EXEC_MAX_PROCESSES, SpawnConfig, build_windows_cmdline, default_exec_memory_bytes,
         quote_windows_arg, resolve_program, spawn, strip_verbatim, system_executable,
     };
 
@@ -2412,6 +2426,19 @@ fn run_process(
         return Err("file access changed".into());
     }
     let write_workspace = !super::exec_policy::is_read_only_direct(req);
+    // 显式批准的 `unsandboxed` 任务不施加人为内存提交/进程数上限，仅保留 JobObject 的
+    // `KILL_ON_JOB_CLOSE` 以在取消、超时或退出时干净回收整棵子进程树。
+    let limits = if req.unsandboxed {
+        JobLimits::default()
+    } else {
+        JobLimits {
+            memory_bytes: BridgeConfig::resolve_exec_memory_limit_bytes(
+                memory_limit_mb,
+                default_exec_memory_bytes(),
+            ),
+            max_processes: Some(DEFAULT_EXEC_MAX_PROCESSES),
+        }
+    };
     let mut proc = match spawn(
         &SpawnConfig {
             application,
@@ -2420,10 +2447,7 @@ fn run_process(
             temp_dir: job_temp.to_path_buf(),
             sandboxed: !req.unsandboxed,
             write_workspace,
-            limits: JobLimits {
-                memory_bytes: Some(DEFAULT_EXEC_MEMORY_BYTES),
-                max_processes: Some(DEFAULT_EXEC_MAX_PROCESSES),
-            },
+            limits,
         },
         Some(cancel),
     ) {
@@ -2487,8 +2511,8 @@ fn run_process(
 
     Ok(ProcessOutcome {
         exit_code,
-        stdout: String::from_utf8_lossy(&stdout_bytes).into_owned(),
-        stderr: String::from_utf8_lossy(&stderr_bytes).into_owned(),
+        stdout: decode_process_output(&stdout_bytes),
+        stderr: decode_process_output(&stderr_bytes),
         truncated: out_trunc || err_trunc,
         timed_out,
         cancelled,
@@ -2503,10 +2527,76 @@ fn run_process(
     _req: &ValidatedExec,
     _workspace_dir: &Path,
     _job_temp: &Path,
+    _memory_limit_mb: Option<u64>,
     _cancel: &AtomicBool,
     _timeout: Duration,
 ) -> Result<ProcessOutcome, String> {
     Err("sandboxed execution is only supported on Windows".into())
+}
+
+/// Decode raw child-process pipe bytes into a string: UTF-8 first; on
+/// Windows, when the bytes are not valid UTF-8 (the common case when
+/// `powershell.exe` / `cmd.exe` output uses the system OEM/ANSI codepage on
+/// Chinese/Japanese/Korean Windows), fall back to the system codepage.
+/// (Merge #3 item 2 — ADAPT of upstream e52ac2a's decode_process_output.)
+fn decode_process_output(bytes: &[u8]) -> String {
+    if bytes.is_empty() {
+        return String::new();
+    }
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        return text.to_owned();
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Globalization::{
+            CP_ACP, CP_OEMCP, MB_ERR_INVALID_CHARS, MultiByteToWideChar,
+        };
+        fn decode_with_codepage(bytes: &[u8], codepage: u32, flags: u32) -> Option<String> {
+            let len = i32::try_from(bytes.len()).ok()?;
+            // SAFETY: read-only over a valid byte slice; first query the
+            // required UTF-16 length, then write into a buffer of that size.
+            let wide_len = unsafe {
+                MultiByteToWideChar(
+                    codepage,
+                    flags,
+                    bytes.as_ptr(),
+                    len,
+                    std::ptr::null_mut(),
+                    0,
+                )
+            };
+            if wide_len <= 0 {
+                return None;
+            }
+            let mut wide = vec![0u16; wide_len as usize];
+            let written = unsafe {
+                MultiByteToWideChar(
+                    codepage,
+                    flags,
+                    bytes.as_ptr(),
+                    len,
+                    wide.as_mut_ptr(),
+                    wide_len,
+                )
+            };
+            if written <= 0 {
+                return None;
+            }
+            wide.truncate(written as usize);
+            Some(String::from_utf16_lossy(&wide))
+        }
+
+        if let Some(s) = decode_with_codepage(bytes, CP_OEMCP, MB_ERR_INVALID_CHARS) {
+            return s;
+        }
+        if let Some(s) = decode_with_codepage(bytes, CP_ACP, MB_ERR_INVALID_CHARS) {
+            return s;
+        }
+        if let Some(s) = decode_with_codepage(bytes, CP_OEMCP, 0) {
+            return s;
+        }
+    }
+    String::from_utf8_lossy(bytes).into_owned()
 }
 
 fn read_bounded(reader: &mut impl Read, max_bytes: usize) -> (Vec<u8>, bool) {
@@ -2857,5 +2947,68 @@ mod tests {
         ));
 
         let _ = std::fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn decode_process_output_handles_utf8_and_platform_codepage() {
+        assert_eq!(decode_process_output(b""), "");
+        assert_eq!(
+            decode_process_output("拒绝访问 / ok".as_bytes()),
+            "拒绝访问 / ok"
+        );
+
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::Globalization::{CP_OEMCP, WideCharToMultiByte};
+
+            let encode_oem_lossless = |sample: &str| -> Option<Vec<u8>> {
+                let wide: Vec<u16> = sample.encode_utf16().collect();
+                let mut used_default: i32 = 0;
+                let needed = unsafe {
+                    WideCharToMultiByte(
+                        CP_OEMCP,
+                        0,
+                        wide.as_ptr(),
+                        wide.len() as i32,
+                        std::ptr::null_mut(),
+                        0,
+                        std::ptr::null(),
+                        &mut used_default,
+                    )
+                };
+                if needed <= 0 || used_default != 0 {
+                    return None;
+                }
+                let mut buf = vec![0u8; needed as usize];
+                used_default = 0;
+                let written = unsafe {
+                    WideCharToMultiByte(
+                        CP_OEMCP,
+                        0,
+                        wide.as_ptr(),
+                        wide.len() as i32,
+                        buf.as_mut_ptr(),
+                        needed,
+                        std::ptr::null(),
+                        &mut used_default,
+                    )
+                };
+                if written <= 0 || used_default != 0 {
+                    return None;
+                }
+                buf.truncate(written as usize);
+                Some(buf)
+            };
+
+            let (sample, oem_bytes) = ["拒绝访问: path", "café: path"]
+                .into_iter()
+                .find_map(|s| encode_oem_lossless(s).map(|b| (s, b)))
+                .expect("OEM codepage should encode at least one non-ASCII sample");
+            assert!(
+                std::str::from_utf8(&oem_bytes).is_err(),
+                "sample OEM bytes should not be valid UTF-8"
+            );
+            assert_eq!(decode_process_output(&oem_bytes), sample);
+        }
     }
 }

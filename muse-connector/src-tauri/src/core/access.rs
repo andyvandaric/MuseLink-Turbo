@@ -743,6 +743,7 @@ mod tests {
     fn legacy_access_does_not_grant_search_implicitly() {
         let config = BridgeConfig {
             port: 18790,
+            exec_memory_limit_mb: None,
             read_only: true,
             roots: BTreeMap::from([("selected".into(), PathBuf::from("selected"))]),
         };

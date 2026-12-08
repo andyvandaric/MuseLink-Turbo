@@ -2952,6 +2952,7 @@ mod tests {
         roots.insert("r".to_string(), root.clone());
         let cfg = BridgeConfig {
             port: 0,
+            exec_memory_limit_mb: None,
             read_only,
             roots,
         };
