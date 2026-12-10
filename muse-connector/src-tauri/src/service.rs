@@ -27,7 +27,8 @@ use crate::profile::{
     SavedCloudflareSettings, msg, msg_for, msgf, valid_device_name,
 };
 use crate::tunnel::{
-    Health, TunnelManager, TunnelObservation, TunnelStatus, observe_tailscale_target,
+    Health, TunnelManager, TunnelObservation, TunnelStatus, funnel_host_and_port,
+    observe_tailscale_target, probe_public_http, resolve_host_via_doh,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -41,6 +42,120 @@ use tokio::sync::{Mutex, watch};
 
 fn supervisor_interval(failures: u32) -> Duration {
     Duration::from_secs(15 << failures.saturating_sub(1).min(3))
+}
+
+/// Phase 01 heal ladder (blueprint D-3, ACS watchdog template): rung 1
+/// needs streak>=3 AND degraded age>=600s; later rungs are cooldown-gated
+/// (300s/600s/900s) and rung 5 repeats every 1800s. Borrowed mappings are
+/// only ever offered rungs 1-2 — never down/up, never force re-apply.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HealAction {
+    BreakDerp,
+    TailscaleUp,
+    DownUp,
+    ForceReapply,
+    ServiceRestart,
+}
+impl HealAction {
+    fn level(self) -> u32 {
+        match self {
+            HealAction::BreakDerp => 1,
+            HealAction::TailscaleUp => 2,
+            HealAction::DownUp => 3,
+            HealAction::ForceReapply => 4,
+            HealAction::ServiceRestart => 5,
+        }
+    }
+    fn name(self) -> &'static str {
+        match self {
+            HealAction::BreakDerp => "BREAK_DERP",
+            HealAction::TailscaleUp => "TAILSCALE_UP",
+            HealAction::DownUp => "DOWN_UP",
+            HealAction::ForceReapply => "FORCE_REAPPLY",
+            HealAction::ServiceRestart => "SERVICE_RESTART",
+        }
+    }
+}
+
+/// Auto-heal state. Lives on the controller behind its OWN mutex (never the
+/// runtime mutex, which stays held across CLI awaits in reconcile/start):
+/// probe + ladder execution run unlocked, this lock is only ever held for
+/// in-memory state reads/writes. Keyed by (generation, url, api_port);
+/// any key change resets the streak, level and DNS cache.
+#[derive(Debug, Default)]
+struct HealState {
+    consecutive_failures: u32,
+    failing_since: Option<Instant>,
+    last_heal_at: Option<Instant>,
+    level: u32,
+    last_probe_at: Option<Instant>,
+    dns_cache: Option<(std::net::IpAddr, Instant)>,
+    last_key: (u64, String, u16),
+}
+
+fn heal_probe_due(state: &HealState, now: Instant) -> bool {
+    state
+        .last_probe_at
+        .is_none_or(|at| now.duration_since(at) >= Duration::from_secs(60))
+}
+
+fn record_heal_probe(
+    state: &mut HealState,
+    now: Instant,
+    key: (u64, String, u16),
+    ok: bool,
+) {
+    if state.last_key != key {
+        state.consecutive_failures = 0;
+        state.failing_since = None;
+        state.last_heal_at = None;
+        state.level = 0;
+        state.dns_cache = None;
+        state.last_key = key;
+    }
+    if ok {
+        state.consecutive_failures = 0;
+        state.failing_since = None;
+        state.last_heal_at = None;
+        state.level = 0;
+    } else {
+        state.consecutive_failures = state.consecutive_failures.saturating_add(1);
+        state.failing_since.get_or_insert(now);
+    }
+}
+
+/// Pure ladder decision: (state, now, owned) -> next action. No I/O.
+fn heal_decision(state: &HealState, now: Instant, owned: bool) -> Option<HealAction> {
+    let since = state.failing_since?;
+    if state.consecutive_failures < 3 {
+        return None;
+    }
+    if state.level == 0 {
+        return (now.duration_since(since) >= Duration::from_secs(600))
+            .then_some(HealAction::BreakDerp);
+    }
+    let (cooldown, action) = match state.level {
+        1 => (Duration::from_secs(300), HealAction::TailscaleUp),
+        2 if owned => (Duration::from_secs(600), HealAction::DownUp),
+        3 if owned => (Duration::from_secs(900), HealAction::ForceReapply),
+        _ if owned => (Duration::from_secs(1800), HealAction::ServiceRestart),
+        _ => return None,
+    };
+    let last = state.last_heal_at?;
+    (now.duration_since(last) >= cooldown).then_some(action)
+}
+
+/// Phase 01 health: an authoritative probe failure downgrades to Degraded
+/// (never bare Up, never Down while the node CLI is online).
+fn tunnel_health(observation: &TunnelObservation) -> Health {
+    if observation.configured
+        && observation.online
+        && observation.public_verified != Some(false)
+    {
+        Health::Up
+    } else {
+        Health::Degraded
+    }
 }
 
 struct Runtime {
@@ -128,6 +243,7 @@ pub struct ServiceController {
     access_update: Mutex<()>,
     desktop: RwLock<DesktopState>,
     runtime: Mutex<Runtime>,
+    heal: std::sync::Mutex<HealState>,
     status: watch::Sender<TunnelStatus>,
     initialized: AtomicBool,
     legacy_config_loaded: AtomicBool,
@@ -366,6 +482,7 @@ impl ServiceController {
                 retries: 0,
                 generation: 0,
             }),
+            heal: std::sync::Mutex::new(HealState::default()),
             status,
             initialized: AtomicBool::new(initialized),
             legacy_config_loaded: AtomicBool::new(legacy_config_loaded),
@@ -1402,6 +1519,11 @@ impl ServiceController {
         note: String,
         port: u16,
     ) {
+        // Phase 01: an authoritative observation verdict overrides the
+        // preserved manual-mark value on the surface the probe used
+        // (agent surface when agent is enabled, else the legacy surface).
+        let obs_verified = observation.public_verified;
+        let agent_surface = self.access.agent_enabled();
         let mut next = TunnelStatus {
             health,
             api_up,
@@ -1438,6 +1560,14 @@ impl ServiceController {
                 next.agent_probe_at.clone_from(&previous.agent_probe_at);
                 if previous.public_verified.is_some() {
                     next.note = previous.note.clone();
+                }
+            }
+            if let Some(verified) = obs_verified {
+                if agent_surface {
+                    next.agent_public_verified = Some(verified);
+                    next.agent_probe_at = Some(now_iso());
+                } else {
+                    next.public_verified = Some(verified);
                 }
             }
             if previous.health != next.health || previous.note != next.note {
@@ -1500,13 +1630,226 @@ impl ServiceController {
                 );
                 return None;
             }
-            Some(if self.profile.is_development() {
+            let funnel = kind == ProviderKind::Tailscale;
+            let mut observation = match if self.profile.is_development() {
                 Ok(TunnelObservation::simulated(true))
             } else {
                 observe_tailscale_target(port, &kind, https_port).await
-            })
+            } {
+                Ok(observation) => observation,
+                Err(error) => return Some(Err(error)),
+            };
+            // Phase 01: anti-hairpin public probe + heal ladder run here, in
+            // the unlocked zone (runtime lock was dropped by supervise_with
+            // before this closure runs), before finish_observation re-locks.
+            // Only funnel kind, only when the node CLI already says
+            // configured+online; every other cycle leaves public_verified
+            // untouched (None = preserve previous snapshot value).
+            if funnel && observation.configured && observation.online
+                && let Some(verified) =
+                    self.public_probe_and_heal(port, https_port, &observation).await
+            {
+                observation.public_verified = Some(verified);
+            }
+            Some(Ok(observation))
         })
         .await;
+    }
+    /// Hairpin-proof public probe for one supervisor cycle, followed by at
+    /// most one heal-ladder rung. Returns the authoritative verdict, or
+    /// `None` when this cycle did not probe (cadence, no URL/surface, or a
+    /// simulated/development observation). Never holds the runtime or heal
+    /// mutex across network/CLI awaits; the agent health-probe guard spans
+    /// exactly the probe request (30s TTL in access_runtime).
+    async fn public_probe_and_heal(
+        &self,
+        api_port: u16,
+        https_port: u16,
+        observation: &TunnelObservation,
+    ) -> Option<bool> {
+        if self.profile.is_development() {
+            return None;
+        }
+        let url = observation.url.as_deref()?;
+        let (host, tls_port) = funnel_host_and_port(url, https_port)?;
+        // Same surface selection as probe_owned: agent first, else legacy.
+        let agent_surface = self.access.agent_enabled();
+        if !agent_surface && !self.api.legacy_api_enabled() {
+            return None;
+        }
+        let (generation, owned) = {
+            let runtime = self.runtime.lock().await;
+            (runtime.generation, runtime.tunnel.is_owned())
+        };
+        let key = (generation, url.to_owned(), api_port);
+        let now = Instant::now();
+        let cached_ip = {
+            let mut state = self.heal.lock().unwrap_or_else(|e| e.into_inner());
+            if state.last_key != key {
+                *state = HealState {
+                    last_key: key.clone(),
+                    ..Default::default()
+                };
+            }
+            if !heal_probe_due(&state, now) {
+                return None;
+            }
+            state.last_probe_at = Some(now);
+            state
+                .dns_cache
+                .filter(|(_, at)| now.duration_since(*at) < Duration::from_secs(240))
+                .map(|(ip, _)| ip)
+        };
+        let (ip, dns_error) = match cached_ip {
+            Some(ip) => (Some(ip), None),
+            None => match resolve_host_via_doh(&host).await {
+                Ok(ip) => {
+                    let mut state = self.heal.lock().unwrap_or_else(|e| e.into_inner());
+                    state.dns_cache = Some((ip, Instant::now()));
+                    (Some(ip), None)
+                }
+                Err(stage) => (None, Some(stage)),
+            },
+        };
+        let probe_result = match ip {
+            Some(ip) if agent_surface => {
+                let (secret, guard) = self.access.begin_health_probe();
+                let result =
+                    probe_public_http(&host, ip, tls_port, "/agent/v1/health", &secret).await;
+                drop(guard);
+                result
+            }
+            Some(ip) => {
+                probe_public_http(
+                    &host,
+                    ip,
+                    tls_port,
+                    "/api/health?compact=1",
+                    &self.api.token(),
+                )
+                .await
+            }
+            None => Err(dns_error.unwrap_or_else(|| "stage=dns unresolved".into())),
+        };
+        let ok = probe_result.is_ok();
+        let healer_now = Instant::now();
+        let action = {
+            let mut state = self.heal.lock().unwrap_or_else(|e| e.into_inner());
+            record_heal_probe(&mut state, healer_now, key, ok);
+            let action = if ok {
+                None
+            } else {
+                heal_decision(&state, healer_now, owned)
+            };
+            if let Some(action) = action {
+                state.level = action.level();
+                state.last_heal_at = Some(healer_now);
+            }
+            action
+        };
+        if !ok
+            && let Err(stage) = &probe_result
+        {
+            self.logs.runtime_event(
+                RuntimeLogCategory::Tunnel,
+                "warning",
+                &msgf(
+                    "公网探测失败（{}）",
+                    "Public probe failed ({})",
+                    "公開プローブに失敗しました（{}）",
+                    "공개 프로브에 실패했습니다({})",
+                    &[&stage],
+                ),
+            );
+        }
+        if let Some(action) = action {
+            self.logs.runtime_event(
+                RuntimeLogCategory::Tunnel,
+                "warning",
+                &msgf(
+                    "公网探测连续失败，执行自愈第 {} 级：{}",
+                    "Public probe keeps failing; running heal level {}: {}",
+                    "公開プローブの失敗が続くため、自己回復レベル {} を実行します：{}",
+                    "공개 프로브 실패가 계속되어 자가 복구 {}단계를 실행합니다: {}",
+                    &[&action.level(), &action.name()],
+                ),
+            );
+            self.execute_heal_action(action, tls_port, api_port).await;
+        }
+        Some(ok)
+    }
+    async fn run_tailscale_cli(&self, args: &[&str]) -> Result<String, String> {
+        let exe = crate::tunnel::discover_executable("tailscale.exe").ok_or_else(|| {
+            msg(
+                "未检测到 Tailscale，请先安装并登录",
+                "Tailscale was not detected; install it and sign in first",
+                "Tailscale was not detected; install it and sign in first",
+                "Tailscale was not detected; install it and sign in first",
+            )
+        })?;
+        crate::tunnel::run_cli(&exe, args).await
+    }
+    /// Execute exactly one heal rung (best-effort per step, result logged).
+    /// Force re-apply is owned-only by construction: heal_decision never
+    /// offers rungs 3+ to Borrowed mappings.
+    async fn execute_heal_action(&self, action: HealAction, https_port: u16, api_port: u16) {
+        let result: Result<(), String> = match action {
+            HealAction::BreakDerp => {
+                // Restun is still attempted after a failed break; the
+                // first error wins so the log shows the originating fault.
+                match self.run_tailscale_cli(&["debug", "break-derp-conns"]).await {
+                    Ok(_) => self.run_tailscale_cli(&["debug", "restun"]).await.map(|_| ()),
+                    Err(broken) => match self.run_tailscale_cli(&["debug", "restun"]).await {
+                        Ok(_) => Err(broken),
+                        Err(restun) => Err(restun),
+                    },
+                }
+            }
+            HealAction::TailscaleUp => self.run_tailscale_cli(&["up"]).await.map(|_| ()),
+            HealAction::DownUp => match self.run_tailscale_cli(&["down"]).await {
+                Ok(_) => self.run_tailscale_cli(&["up"]).await.map(|_| ()),
+                Err(down) => match self.run_tailscale_cli(&["up"]).await {
+                    Ok(_) => Err(down),
+                    Err(up) => Err(up),
+                },
+            },
+            HealAction::ForceReapply => {
+                let flag = format!("--https={https_port}");
+                let target = format!("http://127.0.0.1:{api_port}");
+                match self.run_tailscale_cli(&["funnel", &flag, "off"]).await {
+                    Ok(_) => self
+                        .run_tailscale_cli(&["funnel", "--bg", &flag, &target])
+                        .await
+                        .map(|_| ()),
+                    Err(off) => Err(off),
+                }
+            }
+            HealAction::ServiceRestart => restart_tailscale_service().await,
+        };
+        match &result {
+            Ok(()) => self.logs.runtime_event(
+                RuntimeLogCategory::Tunnel,
+                "info",
+                &msgf(
+                    "自愈 {} 执行完成，下轮探测验证结果",
+                    "Heal action {} completed; the next probe verifies it",
+                    "自己回復 {} が完了しました。次回プローブで確認します",
+                    "자가 복구 {} 실행 완료. 다음 프로브에서 확인합니다",
+                    &[&action.name()],
+                ),
+            ),
+            Err(error) => self.logs.runtime_event(
+                RuntimeLogCategory::Tunnel,
+                "warning",
+                &msgf(
+                    "自愈 {} 执行失败：{}",
+                    "Heal action {} failed: {}",
+                    "自己回復 {} の実行に失敗しました：{}",
+                    "자가 복구 {} 실행 실패: {}",
+                    &[&action.name(), &error],
+                ),
+            ),
+        }
     }
     async fn supervise_with<Fut>(&self, probe: impl FnOnce(u16, ProviderKind, u16) -> Fut)
     where
@@ -1761,11 +2104,14 @@ impl ServiceController {
             }
         }
         let observed = match observed {
-            Ok(o)
-                if runtime.tunnel.is_borrowed()
-                    || (runtime.tunnel.is_owned()
-                        && o.configured
-                        && (o.online || !provider.kind.is_tailscale())) =>
+            // Phase 01 offline-path reduction: an owned mapping that is
+            // still configured but whose node is offline is published as
+            // Degraded directly (the mapping persists in tailscaled) —
+            // tunnel.start() is no longer re-entered every cycle. start()
+            // still runs when the mapping is gone/mismatched, and the
+            // api-task-dead path in finish_observation is untouched.
+            Ok(o) if runtime.tunnel.is_borrowed()
+                || (runtime.tunnel.is_owned() && o.configured) =>
             {
                 Ok(o)
             }
@@ -1798,11 +2144,7 @@ impl ServiceController {
                         ),
                     );
                 }
-                let health = if observation.configured && observation.online {
-                    Health::Up
-                } else {
-                    Health::Degraded
-                };
+                let health = tunnel_health(&observation);
                 let note = observation.note.clone();
                 runtime.retries = if health == Health::Up {
                     0
@@ -3119,6 +3461,37 @@ where
     Ok(())
 }
 
+/// Heal rung 5: Windows Tailscale service restart, best-effort. Both steps
+/// are attempted; the stop error surfaces first when both fail. Non-Windows
+/// platforms report an honest unsupported error (logged, no spam loop —
+/// the ladder cadence gates re-entry to once per 1800s).
+async fn restart_tailscale_service() -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let exe = crate::tunnel::discover_executable("net.exe").ok_or_else(|| {
+            msg(
+                "未找到系统服务管理工具",
+                "The system service tool was not found",
+                "システムサービスツールが見つかりません",
+                "시스템 서비스 도구를 찾을 수 없습니다",
+            )
+        })?;
+        match crate::tunnel::run_cli(&exe, &["stop", "Tailscale"]).await {
+            Ok(_) => crate::tunnel::run_cli(&exe, &["start", "Tailscale"])
+                .await
+                .map(|_| ()),
+            Err(stopped) => match crate::tunnel::run_cli(&exe, &["start", "Tailscale"]).await {
+                Ok(_) => Err(stopped),
+                Err(started) => Err(started),
+            },
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        Err("stage=service_restart unsupported_platform".into())
+    }
+}
+
 async fn probe_owned_api_detail(port: u16, token: &str) -> Result<(), String> {
     probe_local_http_health(
         port,
@@ -3214,6 +3587,164 @@ mod tests {
         assert!(state.close_to_tray);
         drop(reopened);
         std::fs::remove_dir_all(profile.home).unwrap();
+    }
+    fn heal_key() -> (u64, String, u16) {
+        (7, "https://node.example.ts.net".into(), 18796)
+    }
+    #[test]
+    fn heal_ladder_requires_streak_and_age_before_first_rung() {
+        let t0 = Instant::now();
+        let mut state = HealState::default();
+        record_heal_probe(&mut state, t0, heal_key(), false);
+        record_heal_probe(&mut state, t0 + Duration::from_secs(60), heal_key(), false);
+        // Streak 2 < 3: never heal, however old.
+        assert_eq!(
+            heal_decision(&state, t0 + Duration::from_secs(7200), true),
+            None
+        );
+        record_heal_probe(&mut state, t0 + Duration::from_secs(120), heal_key(), false);
+        assert_eq!(state.consecutive_failures, 3);
+        // Age 599s < 600s: still no rung 1.
+        assert_eq!(
+            heal_decision(&state, t0 + Duration::from_secs(599), true),
+            None
+        );
+        // Age exactly 600s: rung 1 for owned and borrowed alike.
+        assert_eq!(
+            heal_decision(&state, t0 + Duration::from_secs(600), true),
+            Some(HealAction::BreakDerp)
+        );
+        assert_eq!(
+            heal_decision(&state, t0 + Duration::from_secs(600), false),
+            Some(HealAction::BreakDerp)
+        );
+    }
+    #[test]
+    fn heal_ladder_cooldowns_owned_and_borrowed_stop() {
+        let t0 = Instant::now();
+        let mut state = HealState {
+            consecutive_failures: 9,
+            failing_since: Some(t0),
+            last_heal_at: Some(t0),
+            level: 1,
+            ..Default::default()
+        };
+        state.last_key = heal_key();
+        // Rung 2 cooldown 300s.
+        assert_eq!(heal_decision(&state, t0 + Duration::from_secs(299), true), None);
+        assert_eq!(
+            heal_decision(&state, t0 + Duration::from_secs(300), true),
+            Some(HealAction::TailscaleUp)
+        );
+        assert_eq!(
+            heal_decision(&state, t0 + Duration::from_secs(300), false),
+            Some(HealAction::TailscaleUp)
+        );
+        // Borrowed never goes past rung 2.
+        state.level = 2;
+        assert_eq!(heal_decision(&state, t0 + Duration::from_secs(7200), false), None);
+        // Owned rung 3 cooldown 600s, rung 4 cooldown 900s.
+        assert_eq!(heal_decision(&state, t0 + Duration::from_secs(599), true), None);
+        assert_eq!(
+            heal_decision(&state, t0 + Duration::from_secs(600), true),
+            Some(HealAction::DownUp)
+        );
+        state.level = 3;
+        assert_eq!(heal_decision(&state, t0 + Duration::from_secs(899), true), None);
+        assert_eq!(
+            heal_decision(&state, t0 + Duration::from_secs(900), true),
+            Some(HealAction::ForceReapply)
+        );
+        // Rung 5 cooldown 1800s, then repeats every 1800s.
+        state.level = 4;
+        assert_eq!(heal_decision(&state, t0 + Duration::from_secs(1799), true), None);
+        assert_eq!(
+            heal_decision(&state, t0 + Duration::from_secs(1800), true),
+            Some(HealAction::ServiceRestart)
+        );
+        state.level = 5;
+        assert_eq!(
+            heal_decision(&state, t0 + Duration::from_secs(1800), true),
+            Some(HealAction::ServiceRestart)
+        );
+        assert_eq!(heal_decision(&state, t0 + Duration::from_secs(1800), false), None);
+    }
+    #[test]
+    fn heal_probe_success_resets_and_key_change_restarts_streak() {
+        let t0 = Instant::now();
+        let mut state = HealState::default();
+        for i in 0..4 {
+            record_heal_probe(&mut state, t0 + Duration::from_secs(i * 60), heal_key(), false);
+        }
+        state.level = 2;
+        state.last_heal_at = Some(t0);
+        record_heal_probe(&mut state, t0 + Duration::from_secs(300), heal_key(), true);
+        assert_eq!(state.consecutive_failures, 0);
+        assert_eq!(state.failing_since, None);
+        assert_eq!(state.level, 0);
+        assert_eq!(state.last_heal_at, None);
+        assert_eq!(heal_decision(&state, t0 + Duration::from_secs(7200), true), None);
+        // A new (generation,url,port) key restarts the streak from scratch.
+        record_heal_probe(&mut state, t0 + Duration::from_secs(360), heal_key(), false);
+        record_heal_probe(&mut state, t0 + Duration::from_secs(420), heal_key(), false);
+        state.level = 3;
+        let other = (8, "https://other.example.ts.net".into(), 18796);
+        record_heal_probe(&mut state, t0 + Duration::from_secs(480), other, false);
+        assert_eq!(state.consecutive_failures, 1);
+        assert_eq!(state.level, 0);
+        assert_eq!(state.failing_since, Some(t0 + Duration::from_secs(480)));
+        assert_eq!(state.last_key.0, 8);
+    }
+    #[test]
+    fn heal_probe_cadence_is_sixty_seconds() {
+        let t0 = Instant::now();
+        let mut state = HealState::default();
+        assert!(heal_probe_due(&state, t0));
+        state.last_probe_at = Some(t0);
+        assert!(!heal_probe_due(&state, t0 + Duration::from_secs(59)));
+        assert!(heal_probe_due(&state, t0 + Duration::from_secs(60)));
+    }
+    #[test]
+    fn tunnel_health_downgrades_only_on_authoritative_probe_failure() {
+        let mut obs = TunnelObservation::default();
+        obs.configured = true;
+        obs.online = true;
+        obs.public_verified = None;
+        assert_eq!(tunnel_health(&obs), Health::Up);
+        obs.public_verified = Some(true);
+        assert_eq!(tunnel_health(&obs), Health::Up);
+        obs.public_verified = Some(false);
+        assert_eq!(tunnel_health(&obs), Health::Degraded);
+        obs.public_verified = Some(true);
+        obs.online = false;
+        assert_eq!(tunnel_health(&obs), Health::Degraded);
+        obs.configured = false;
+        obs.online = true;
+        assert_eq!(tunnel_health(&obs), Health::Degraded);
+    }
+    #[tokio::test]
+    async fn probe_verified_plumbs_to_status_and_none_preserves() {
+        let profile = profile();
+        let home = profile.home.clone();
+        let controller = ServiceController::open_inner(profile, Some(0));
+        let mut obs = TunnelObservation::default();
+        obs.configured = true;
+        obs.online = true;
+        obs.url = Some("https://node.example.ts.net".into());
+        obs.note = "configured".into();
+        obs.public_verified = Some(false);
+        controller.publish(Health::Degraded, true, obs.clone(), "configured".into(), 4321);
+        assert_eq!(controller.status().public_verified, Some(false));
+        // None = unknown: previous authoritative value survives a stable poll.
+        obs.public_verified = None;
+        controller.publish(Health::Degraded, true, obs.clone(), "configured".into(), 4321);
+        assert_eq!(controller.status().public_verified, Some(false));
+        // Some(true) overrides authoritatively.
+        obs.public_verified = Some(true);
+        controller.publish(Health::Up, true, obs, "configured".into(), 4321);
+        assert_eq!(controller.status().public_verified, Some(true));
+        drop(controller);
+        std::fs::remove_dir_all(home).unwrap();
     }
     #[tokio::test]
     async fn muse_can_confirm_only_the_current_rename_with_its_own_credential() {
@@ -4058,6 +4589,7 @@ mod tests {
             login_state: crate::tunnel::LoginState::Unknown,
             auth_url: None,
             funnel_auth_url: None,
+            public_verified: None,
             exit_detail: None,
         };
         controller.publish(
@@ -4126,6 +4658,7 @@ mod tests {
             login_state: crate::tunnel::LoginState::Unknown,
             auth_url: None,
             funnel_auth_url: None,
+            public_verified: None,
             exit_detail: None,
         };
         controller.publish(
@@ -4204,6 +4737,7 @@ mod tests {
             login_state: crate::tunnel::LoginState::Unknown,
             auth_url: None,
             funnel_auth_url: None,
+            public_verified: None,
             exit_detail: None,
         };
         controller.publish(
@@ -6043,6 +6577,23 @@ mod tests {
             .resolve_exec_approval(&pending_id, ApprovalDecision::Deny)
             .unwrap();
 
+        // Cleanup must first let the Turbo auto-approved echo job above
+        // reach a terminal state: submit without wait_ms returns
+        // `running` immediately (DEFAULT_WAIT_MS=0), so it can still hold
+        // files under `home` when remove_dir_all runs below. Poll the
+        // snapshot view, bounded to 30s. Same pattern as
+        // exec_mode_and_turbo_are_orthogonal_axes.
+        let cleanup_deadline = std::time::Instant::now() + Duration::from_secs(30);
+        while std::time::Instant::now() < cleanup_deadline
+            && controller
+                .snapshot()
+                .recent_execs
+                .iter()
+                .any(|exec| !exec.status.is_terminal())
+        {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+
         // CONV-P08 (D-T01): Turbo PERSISTS across pause / restart - the
         // old memory-only assertion is superseded by Bos's decision.
         let granted = controller.grant_turbo(&tok.token.id).unwrap();
@@ -6593,6 +7144,24 @@ mod tests {
                 .unwrap()
         );
         assert!(controller.snapshot().turbo_grants.is_empty());
+
+        // Cleanup must first let the auto-approved echo/git jobs submitted
+        // above reach a terminal state: submit without wait_ms returns
+        // `running` immediately (DEFAULT_WAIT_MS=0), so a job can still
+        // hold files under `home` when remove_dir_all runs below (Os
+        // code 32 under load). Poll the same snapshot view the assertions
+        // above use, bounded to 30s. Same pattern as
+        // exec_mode_and_turbo_are_orthogonal_axes.
+        let cleanup_deadline = std::time::Instant::now() + Duration::from_secs(30);
+        while std::time::Instant::now() < cleanup_deadline
+            && controller
+                .snapshot()
+                .recent_execs
+                .iter()
+                .any(|exec| !exec.status.is_terminal())
+        {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
 
         controller.shutdown().await;
         drop(controller);

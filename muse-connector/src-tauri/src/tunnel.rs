@@ -118,6 +118,11 @@ pub struct TunnelObservation {
     /// that carried it and stays visible until funnel works.
     #[serde(default)]
     pub funnel_auth_url: Option<String>,
+    /// Phase 01: authoritative public-path probe result. `Some(true/false)`
+    /// is a fresh anti-hairpin probe verdict (or an offline node);
+    /// `None` means "unknown — preserve the previous snapshot value".
+    #[serde(default)]
+    pub public_verified: Option<bool>,
     #[serde(skip_serializing)]
     pub(crate) exit_detail: Option<String>,
 }
@@ -140,6 +145,7 @@ impl TunnelObservation {
             login_state: LoginState::Unknown,
             auth_url: None,
             funnel_auth_url: None,
+            public_verified: Some(owned),
             exit_detail: None,
         }
     }
@@ -1193,6 +1199,7 @@ impl TunnelManager {
                     login_state: LoginState::Unknown,
                     auth_url: None,
                     funnel_auth_url: None,
+                    public_verified: None,
                     note: if ready {
                         msg_for(
                             lang,
@@ -1552,6 +1559,7 @@ fn evaluate_tailscale_status(
             login_state: LoginState::Unknown,
             auth_url: None,
             funnel_auth_url: None,
+            public_verified: if online { None } else { Some(false) },
             note: if !online {
                 msg(
                     "Tailscale 节点未在线",
@@ -1602,6 +1610,7 @@ fn evaluate_tailscale_status(
             login_state: LoginState::Unknown,
             auth_url: None,
             funnel_auth_url: None,
+            public_verified: if online { None } else { Some(false) },
             note: if !online {
                 msg(
                     "Tailscale 节点未在线",
@@ -1672,6 +1681,123 @@ fn extract_tailscale_url(
                 }
             })
     })
+}
+
+/// Phase 01 anti-hairpin probe (D-2): the funnel hostname must be resolved
+/// through PUBLIC DNS and dialled at the public address, because same-host
+/// resolution returns the tailnet/CGNAT address and stays green while the
+/// public edge leg is dead. Placement in tunnel.rs (not lib.rs): the probe
+/// is a tunnel-observation concern keyed on `TunnelObservation.url`; lib.rs
+/// keeps only the manual GUI probe plus the shared reqwest-error summarizer.
+pub(crate) fn funnel_host_and_port(url: &str, fallback_port: u16) -> Option<(String, u16)> {
+    let parsed = reqwest::Url::parse(url).ok()?;
+    if parsed.scheme() != "https" {
+        return None;
+    }
+    let host = parsed.host_str()?.to_owned();
+    let port = parsed
+        .port()
+        .unwrap_or(if fallback_port == 0 { 443 } else { fallback_port });
+    Some((host, port))
+}
+
+pub(crate) fn public_probe_endpoint(host: &str, https_port: u16, path: &str) -> String {
+    if https_port == 443 {
+        format!("https://{host}{path}")
+    } else {
+        format!("https://{host}:{https_port}{path}")
+    }
+}
+
+/// Pure: first IPv4 `A` answer from a Cloudflare-style dns-json payload.
+pub(crate) fn parse_doh_a_records(value: &Value) -> Option<std::net::IpAddr> {
+    value
+        .get("Answer")?
+        .as_array()?
+        .iter()
+        .filter(|answer| answer.get("type").and_then(Value::as_u64) == Some(1))
+        .filter_map(|answer| answer.get("data").and_then(Value::as_str))
+        .filter_map(|data| data.trim().parse::<std::net::IpAddr>().ok())
+        .find(|ip| ip.is_ipv4())
+}
+
+fn probe_http_client() -> Result<reqwest::Client, String> {
+    // Same rustls provider bootstrap as lib.rs `public_http_client`.
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(5))
+        .build()
+        .map_err(|_| "stage=http client_build_failed".to_string())
+}
+
+/// Resolve `host` via DoH (1.1.1.1, dns-json). Errors are stage-tagged `dns`.
+pub(crate) async fn resolve_host_via_doh(host: &str) -> Result<std::net::IpAddr, String> {
+    let client = probe_http_client().map_err(|_| "stage=dns client_build_failed".to_string())?;
+    let url = format!("https://1.1.1.1/dns-query?name={host}&type=A");
+    let response = client
+        .get(&url)
+        .header(reqwest::header::ACCEPT, "application/dns-json")
+        .send()
+        .await
+        .map_err(|err| {
+            format!(
+                "stage=dns {}",
+                crate::summarize_public_probe_reqwest_error(&err)
+            )
+        })?;
+    if !response.status().is_success() {
+        return Err(format!("stage=dns http={}", response.status().as_u16()));
+    }
+    let value: Value = response.json().await.map_err(|err| {
+        format!(
+            "stage=dns {}",
+            crate::summarize_public_probe_reqwest_error(&err)
+        )
+    })?;
+    parse_doh_a_records(&value).ok_or_else(|| "stage=dns no_a_record".to_string())
+}
+
+/// Probe the public funnel address directly. Alive = ANY HTTP response
+/// received (a 401 for a stale probe credential still proves the public
+/// leg reaches this app). Errors are stage-tagged dns/connect/tls/http.
+pub(crate) async fn probe_public_http(
+    host: &str,
+    ip: std::net::IpAddr,
+    https_port: u16,
+    path: &str,
+    credential: &str,
+) -> Result<(), String> {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let endpoint = public_probe_endpoint(host, https_port, path);
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(5))
+        // URL port wins over the override addr port (reqwest docs); the
+        // SocketAddr port mirrors it so SNI/hostname stay pinned to `host`.
+        .resolve(host, std::net::SocketAddr::new(ip, https_port))
+        .build()
+        .map_err(|_| "stage=http client_build_failed".to_string())?;
+    match client.get(&endpoint).bearer_auth(credential).send().await {
+        Ok(_) => Ok(()),
+        Err(err) => {
+            let debug = format!("{err:?}").to_lowercase();
+            let stage = if debug.contains("tls")
+                || debug.contains("certificate")
+                || debug.contains("ssl")
+            {
+                "tls"
+            } else {
+                "connect"
+            };
+            Err(format!(
+                "stage={stage} {}",
+                crate::summarize_public_probe_reqwest_error(&err)
+            ))
+        }
+    }
 }
 
 pub fn validate_provider(settings: &ProviderSettings) -> Result<(), String> {
@@ -1917,6 +2043,55 @@ mod tests {
             assert_eq!(platform_exe_name("cloudflared.exe"), "cloudflared");
         }
     }
+    #[test]
+    fn doh_a_records_pick_first_ipv4_and_skip_other_types() {
+        let value = json!({
+            "Status": 0,
+            "Answer": [
+                {"name": "node.example.ts.net.", "type": 28, "TTL": 60, "data": "2001:db8::1"},
+                {"name": "node.example.ts.net.", "type": 1, "TTL": 60, "data": "203.0.113.7"},
+                {"name": "node.example.ts.net.", "type": 1, "TTL": 60, "data": "203.0.113.8"}
+            ]
+        });
+        assert_eq!(
+            parse_doh_a_records(&value),
+            Some(std::net::IpAddr::from([203, 0, 113, 7]))
+        );
+        assert_eq!(parse_doh_a_records(&json!({"Status": 0})), None);
+        assert_eq!(
+            parse_doh_a_records(&json!({"Answer": [{"type": 1, "data": "not-an-ip"}]})),
+            None
+        );
+        assert_eq!(parse_doh_a_records(&json!({"Answer": []})), None);
+    }
+    #[test]
+    fn funnel_host_and_port_prefers_url_port_then_fallback() {
+        assert_eq!(
+            funnel_host_and_port("https://node.tail123.ts.net", 8443),
+            Some(("node.tail123.ts.net".to_string(), 8443))
+        );
+        assert_eq!(
+            funnel_host_and_port("https://node.tail123.ts.net:10000", 443),
+            Some(("node.tail123.ts.net".to_string(), 10000))
+        );
+        assert_eq!(
+            funnel_host_and_port("https://node.tail123.ts.net", 0),
+            Some(("node.tail123.ts.net".to_string(), 443))
+        );
+        assert_eq!(funnel_host_and_port("http://node.tail123.ts.net", 443), None);
+        assert_eq!(funnel_host_and_port("not a url", 443), None);
+    }
+    #[test]
+    fn public_probe_endpoint_omits_default_port_only() {
+        assert_eq!(
+            public_probe_endpoint("node.tail123.ts.net", 443, "/agent/v1/health"),
+            "https://node.tail123.ts.net/agent/v1/health"
+        );
+        assert_eq!(
+            public_probe_endpoint("node.tail123.ts.net", 8443, "/api/health?compact=1"),
+            "https://node.tail123.ts.net:8443/api/health?compact=1"
+        );
+    }
     fn foreign_funnel_cfg(ports: &[u16]) -> Value {
         let mut web = serde_json::Map::new();
         let mut tcp = serde_json::Map::new();
@@ -1979,6 +2154,7 @@ mod tests {
             login_state: LoginState::Unknown,
             auth_url: None,
             funnel_auth_url: None,
+            public_verified: None,
             exit_detail: None,
         };
         manager.apply_relocation_note(&mut observation, Language::English);
@@ -2439,6 +2615,10 @@ exec /bin/sleep 15
 
     #[test]
     fn cli_timeouts_and_redacted_timeout_messages() {
+        // Language cell defaults to English (profile.rs); pin Chinese so
+        // the exact-string assertions below are locale-deterministic
+        // (same pattern as cli_error_summary_*).
+        crate::profile::set_current_language(crate::profile::Language::Chinese);
         assert_eq!(
             cli_timeout_for_args(&["status", "--json"]),
             CLI_READ_TIMEOUT
@@ -2641,6 +2821,9 @@ exec /bin/sleep 15
 
     #[test]
     fn cli_timeout_messages_cover_status_tunnel_create_and_serve_off() {
+        // Pin Chinese like cli_timeouts_and_redacted_timeout_messages:
+        // the global language cell defaults to English.
+        crate::profile::set_current_language(crate::profile::Language::Chinese);
         // Branches of cli_timeout_for_args / summarize_cli_subcommand that
         // cli_timeouts_and_redacted_timeout_messages does not pin yet.
         assert_eq!(

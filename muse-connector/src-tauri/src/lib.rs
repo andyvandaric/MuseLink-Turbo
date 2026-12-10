@@ -1285,7 +1285,7 @@ async fn test_public_connection(
         }
     }
 }
-fn summarize_public_probe_reqwest_error(err: &reqwest::Error) -> String {
+pub(crate) fn summarize_public_probe_reqwest_error(err: &reqwest::Error) -> String {
     let kind = if err.is_timeout() {
         "timeout"
     } else if err.is_connect() {
@@ -1323,6 +1323,9 @@ fn public_http_client() -> Result<reqwest::Client, String> {
     // when ring was already enabled transitively by the updater dependency.
     let _ = rustls::crypto::ring::default_provider().install_default();
     reqwest::Client::builder()
+        // Phase 01: a dead env proxy (HTTP_PROXY/HTTPS_PROXY) must never
+        // blackhole loopback/updater/public probes on this PC class.
+        .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(15))
         .build()
