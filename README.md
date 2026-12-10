@@ -1,30 +1,30 @@
 <p align="center">
-  <img src="assets/muselink-logo.png" alt="MuseLink app icon" width="128">
+  <img src="assets/muselink-logo.png" alt="MuseLink-Turbo app icon" width="128">
 </p>
 
 <h1 align="center">MuseLink-Turbo: Remote &amp; Multi-Device Connector for Muse</h1>
 
-**MuseLink-Turbo** is where this fork lives: an independently maintained version of MuseLink for long-running Muse work, developed in the open at [andyvandaric/MuseLink-Turbo](https://github.com/andyvandaric/MuseLink-Turbo), with its own builds on the [fork releases page](https://github.com/andyvandaric/MuseLink-Turbo/releases).
+**MuseLink-Turbo** is an independent connector for long-running Muse work, developed in the open at [andyvandaric/MuseLink-Turbo](https://github.com/andyvandaric/MuseLink-Turbo), with its own builds on the [releases page](https://github.com/andyvandaric/MuseLink-Turbo/releases).
 
-MuseLink was originally created by Aenvo and released under the MIT License. This fork is maintained independently and is not affiliated with or endorsed by Aenvo.
+MuseLink-Turbo is maintained independently and is not affiliated with or endorsed by Aenvo. Its origins in the MuseLink codebase are acknowledged under [License and acknowledgments](#license-and-acknowledgments) below.
 
 ## TL;DR
 
-MuseLink-Turbo is a fork of MuseLink that connects Muse to your own Windows, Linux, and macOS machines, and then gets out of the way. A trusted Muse token can hold a **persistent Turbo grant** (no approval prompt on every job), each token carries its own **exec mode** (Sandboxed or Full access, independent of Turbo), and a separate **preprod profile** lets you test beside your live install. Everything else (endpoints, folder scoping, the approval console) works the way upstream MuseLink does.
+MuseLink-Turbo connects Muse to your own Windows, Linux, and macOS machines, and then gets out of the way. A trusted Muse token can hold a **persistent Turbo grant** (no approval prompt on every job), each token carries its own **exec mode** (Sandboxed or Full access, independent of Turbo), and a separate **preprod profile** lets you test beside your live install. Endpoints, folder scoping, and the approval console are built for that long-running pattern.
 
-**Download:** [latest fork release](https://github.com/andyvandaric/MuseLink-Turbo/releases/latest) · **New here?** Start with the [guide series](https://uikode.com/blog/muselink-turbo-ai-agents-on-your-own-machine/).
+**Download:** [latest release](https://github.com/andyvandaric/MuseLink-Turbo/releases/latest) · **New here?** Start with the [guide series](https://uikode.com/blog/muselink-turbo-ai-agents-on-your-own-machine/).
 
 ## Why MuseLink-Turbo exists
 
-Upstream MuseLink already solves the hard part: a safe, scoped, auditable connection between Muse and your own computers. If you run an agent for a few minutes at a time, it is all you need.
+A safe, scoped, auditable connection between Muse and your own computers is the hard part, and it is the foundation here. If you run an agent for a few minutes at a time, that foundation is all you need.
 
-Turbo exists for the other pattern: agents that work for hours. When a Muse session runs a long build-test-fix loop on your machine, two upstream defaults start to bite. Every command waits for a human approval click, so the loop stalls whenever you step away. And the sandbox decision is all-or-nothing per install, while real work mixes careful, sandboxed jobs with jobs that legitimately need the full machine.
+Turbo exists for the other pattern: agents that work for hours. When a Muse session runs a long build-test-fix loop on your machine, two defaults start to bite. Every command waits for a human approval click, so the loop stalls whenever you step away. And the sandbox decision is all-or-nothing per install, while real work mixes careful, sandboxed jobs with jobs that legitimately need the full machine.
 
-So this fork changes exactly three things, and keeps everything else upstream:
+MuseLink-Turbo is built around three ideas:
 
 - **Turbo is a persistent grant, not a longer timer.** You approve a token once; the grant survives restarts and pauses until you revoke it, and every command it approves is audit-tagged, so the log still shows who ran what.
 - **Approval and sandbox are two separate axes.** Turbo decides *whether a job may run without asking*; exec mode decides *how it runs*: inside the write-restricted sandbox, or with full access. A token can be Turbo + Sandboxed (fast, still contained) or manual-approval + Full access (every job asked, none contained). The four combinations are genuinely independent.
-- **Preprod is a first-class profile.** Long-running agent setups need a test instance that behaves like production without touching it, so the fork ships a separate profile with its own home and instance key, on the same code path.
+- **Preprod is a first-class profile.** Long-running agent setups need a test instance that behaves like production without touching it, so MuseLink-Turbo ships a separate profile with its own home and instance key, on the same code path.
 
 The full story, with screenshots and the reasoning behind each default, is in the guide series below, starting with [MuseLink-Turbo: AI agents on your own machine](https://uikode.com/blog/muselink-turbo-ai-agents-on-your-own-machine/).
 
@@ -40,7 +40,7 @@ The complete MuseLink-Turbo guide series lives on the UIKode blog (English and I
 4. [The mode matrix: Sandboxed, Turbo, Full Access](https://uikode.com/blog/muselink-turbo-mode-matrix-sandboxed-turbo-full-access/) · [Matriks mode MuseLink-Turbo](https://uikode.com/id/blog/matriks-mode-muselink-turbo-sandboxed-turbo-full-access/)
 5. [How to register for Muse and get 1B tokens (Indonesia)](https://uikode.com/blog/how-to-register-muse-1b-tokens-indonesia) · [Cara daftar Muse dan dapat 1B token](https://uikode.com/id/blog/cara-daftar-muse-dapat-1b-token-indonesia/)
 
-## Features added by this fork
+## Core features
 
 ### Turbo mode (per token)
 A persistent, per-token grant that lets a token's jobs run **without
@@ -167,9 +167,9 @@ All screenshots above are captured from MuseLink-Turbo using synthetic demo devi
 
 ## Download and install
 
-**This fork:** the Turbo fork build (Windows x64, unsigned portable exe) is published on [this fork's releases page](https://github.com/andyvandaric/MuseLink-Turbo/releases). Download the latest fork release, run `muse-connector.exe`, and follow the install notes in the release description — the binary is not code-signed, so Windows SmartScreen will warn on first run. To use Turbo, select a token in the app, set its exec mode, and enable Turbo for that token (see "Features added by this fork" above). The upstream builds in the table below do not include this fork's features.
+**MuseLink-Turbo builds:** the Windows x64 unsigned portable exe is published on the [releases page](https://github.com/andyvandaric/MuseLink-Turbo/releases). Download the latest release, run `muse-connector.exe`, and follow the install notes in the release description — the binary is not code-signed, so Windows SmartScreen will warn on first run. To use Turbo, select a token in the app, set its exec mode, and enable Turbo for that token (see "Core features" above).
 
-**One-line install (this fork):**
+**One-line install:**
 
 Windows (PowerShell):
 
@@ -189,7 +189,7 @@ Linux:
 curl -fsSL https://raw.githubusercontent.com/andyvandaric/MuseLink-Turbo/main/install.sh | sh
 ```
 
-The scripts download the latest fork release, verify its SHA256 against the release's `SHA256SUMS.txt`, and install it. Honest notes: the Windows binary is unsigned, so SmartScreen may warn on first run; the macOS build is adhoc-signed and not notarized — the installer removes the quarantine flag so it opens directly.
+The scripts download the latest release, verify its SHA256 against the release's `SHA256SUMS.txt`, and install it. Honest notes: the Windows binary is unsigned, so SmartScreen may warn on first run; the macOS build is adhoc-signed and not notarized — the installer removes the quarantine flag so it opens directly.
 
 Choose a Windows x64, Linux x64, or macOS Universal (Apple Silicon & Intel) build from [GitHub Releases](https://github.com/andyvandaric/MuseLink-Turbo/releases/latest) (Windows builds require WebView2).
 
@@ -308,13 +308,13 @@ The app bundle is written to `muse-connector/src-tauri/target/release/bundle/mac
 
 ## Community
 
-This fork is maintained independently of upstream. Bug reports, compatibility feedback, and feature suggestions for MuseLink-Turbo are welcome through this repository's [GitHub Issues](https://github.com/andyvandaric/MuseLink-Turbo/issues).
+MuseLink-Turbo is maintained independently. Bug reports, compatibility feedback, and feature suggestions are welcome through this repository's [GitHub Issues](https://github.com/andyvandaric/MuseLink-Turbo/issues).
 
-## Using MuseLink with ACS
+## Using MuseLink-Turbo with ACS
 
-MuseLink is the connector layer used by **ACS (Agentic Config Suites)**
+MuseLink-Turbo is the connector layer used by **ACS (Agentic Config Suites)**
 to give AI agents a controlled, auditable path to your own machines.
-If you run agent teams on top of MuseLink, see ACS:
+If you run agent teams on top of MuseLink-Turbo, see ACS:
 **https://uikode.com/acs**
 
 ### Running an agent team on MuseLink?
@@ -325,8 +325,8 @@ MuseLink-Turbo is the connector. **ACS (Agentic Config Suites)** is the managed 
 
 ## License and acknowledgments
 
-MuseLink is open-sourced under the [MIT License](./LICENSE). The legacy file API is based on the [muse-file-bridge](https://github.com/TTNAN/muse-file-bridge) v0.3 protocol. See [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) for third-party licenses and bundled binary notices.
+MuseLink-Turbo is open-sourced under the [MIT License](./LICENSE). The legacy file API is based on the [muse-file-bridge](https://github.com/TTNAN/muse-file-bridge) v0.3 protocol. See [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) for third-party licenses and bundled binary notices.
 
-This fork is based on [MuseLink](https://github.com/Aenvo/MuseLink) by Aenvo (MIT License, Copyright (c) 2026 Aenvo).
+MuseLink-Turbo originated from the [MuseLink](https://github.com/Aenvo/MuseLink) codebase by Aenvo (MIT License, Copyright (c) 2026 Aenvo) and is now developed independently.
 
 MuseLink-Turbo modifications and additions: Copyright (c) 2026 andyvandaric, released under the MIT License.
