@@ -632,8 +632,14 @@ async fn blocking_response(
     slots: Arc<Semaphore>,
     job: impl FnOnce() -> Response + Send + 'static,
 ) -> Response {
-    let Ok(slot) = slots.acquire_owned().await else {
-        return json_resp(500, &json!({"error":"file service unavailable"}));
+    let slot = match tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        slots.acquire_owned(),
+    )
+    .await
+    {
+        Ok(Ok(slot)) => slot,
+        _ => return json_resp(503, &json!({"error":"file service unavailable"})),
     };
     tokio::task::spawn_blocking(move || {
         let _slot = slot;

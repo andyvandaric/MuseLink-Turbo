@@ -157,6 +157,11 @@ impl Audit {
         let (tx, rx) = broadcast::channel(LOG_CACHE_LIMIT);
         let (events, _) = broadcast::channel(LOG_CACHE_LIMIT);
         let mut buffer = Buffer::default();
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            let _ = std::fs::create_dir_all(parent);
+        }
         if let Ok(file) = std::fs::File::open(&path) {
             match history_tail(file) {
                 Ok(bytes) => {
@@ -227,11 +232,6 @@ impl Audit {
         let line = self.redact(&line);
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let result = self.rotate_if_needed().and_then(|_| {
-            if let Some(parent) = self.path.parent()
-                && !parent.as_os_str().is_empty()
-            {
-                std::fs::create_dir_all(parent)?;
-            }
             let mut f = std::fs::OpenOptions::new()
                 .create(true)
                 .append(true)

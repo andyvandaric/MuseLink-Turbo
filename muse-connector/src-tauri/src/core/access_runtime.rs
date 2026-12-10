@@ -501,11 +501,13 @@ impl AccessRuntime {
     fn touch_token_last_used(&self, token_id: &str) {
         self.pending_secrets.lock().unwrap().remove(token_id);
         let now_str = now_iso();
-        let mut active = self.active.write().unwrap();
+        let mut active = match self.active.try_write() {
+            Ok(g) => g,
+            Err(_) => return,
+        };
         let Some(item) = active.tokens.iter_mut().find(|t| t.record.id == token_id) else {
             return;
         };
-        let previous = item.record.last_used_at.clone();
         item.record.last_used_at = Some(now_str);
         let should_flush = {
             let mut flush = self.last_used_flush.lock().unwrap();
@@ -517,11 +519,11 @@ impl AccessRuntime {
                 false
             }
         };
-        if should_flush
-            && agent_tokens::save_store(&self.agent_tokens_path, &active.tokens).is_err()
-        {
+        if should_flush {
+            let cloned = active.tokens.clone();
+            drop(active);
             // Keep memory state updated even if periodic last_used_at flush hits transient I/O.
-            let _ = previous;
+            let _ = agent_tokens::save_store(&self.agent_tokens_path, &cloned);
         }
     }
 
