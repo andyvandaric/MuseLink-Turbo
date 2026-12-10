@@ -5,14 +5,14 @@
 **Technology Stack:** Rust (muse-connector: `service.rs` supervisor, `tunnel.rs`, `lib.rs` public probe, `updater.rs`) + Go (ACS transports/watchdog) + Connection GUI
 **Author:** Daan Soedirman (architect, Divisi 1)
 **Tier:** 2 (Mandatory PRD — daemon lifecycle + multi-surface env behavior)
-**Current Version:** DRAFT — Gate 1 self-audit recorded; awaiting R1 research landing + reaudit, then Hard Gate 2 (MAZ)
+**Current Version:** DRAFT — Gate 1 reaudit recorded after R1 landing (2026-12-10); awaiting Hard Gate 2 (MAZ)
 **Target Release Version:** pasca-suite hardening -241 chunks berjalan; Fase 03 chunk aset rilis terikat rilis berikutnya (kandidat v0.5.4)
-**Status:** DRAFT (not approved; no implementation chunk may start before Gate 2)
+**Status:** DRAFT — Gate 1 reaudit PASS 95% (not approved; no implementation chunk may start before Gate 2)
 **Created:** 2026-12-10
 **Last Updated:** 2026-12-10
-**Verification Verdict:** Gate 1 self-audit 94% (lowest phase, pending R1) — reaudit wajib sebelum Gate 2
-**Confidence Score:** 94%
-**Next Milestone:** R1 (funnel failure-mode research) lands -> Gate-1 reaudit -> Hard Gate 2 approval (MAZ) -> chunk dispatch
+**Verification Verdict:** Gate 1 reaudit PASS 95% (lowest phase, after R1 + live ladder rungs 1/2/3/5 executed and failed — see D-7); ready for Hard Gate 2 (MAZ)
+**Confidence Score:** 95%
+**Next Milestone:** Hard Gate 2 approval (MAZ) -> chunk dispatch Wave 1 (Phase 01 + Phase 03 chunks 3.1-3.2)
 **Primary Keywords:** muselink-turbo, auto-heal, tailscale-funnel, public-probe, warp, proxy, wireguard, vpn, resilience, product-separation
 **Baseline Audit Reference:** R2 supervisor+ACS audit (2026-12-10); R3 live env matrix (2026-12-10 12:45-12:48 WIB); R4 product-separation audit @35f0e59; insiden funnel publik mati 2026-12-10 (VM retest STOP langkah 1-2, nol audit arrival); suite `muselink-agent-transport-hardening` (approved, berjalan terpisah)
 
@@ -33,8 +33,8 @@ No new pages. The Connection page gains an honest verified state (reusing the -2
 ## 5. Sub-Phase Breakdown Table
 | Phase | Title | Chunks | Gate 1 |
 |---|---|---|---|
-| 01 | Tunnel auto-heal: anti-hairpin public probe + heal ladder + lock hygiene | 4 | 96% (pending R1) |
-| 02 | Environment resilience: proxy policy, WARP/VPN/WireGuard coexistence, ACS transport normalization | 3 | 94% (pending R1 + live A/B) |
+| 01 | Tunnel auto-heal: anti-hairpin public probe + heal ladder + lock hygiene | 4 | 97% |
+| 02 | Environment resilience: proxy policy, WARP/VPN/WireGuard coexistence, ACS transport normalization | 3 | 95% (pending live WARP A/B) |
 | 03 | Product separation: runtime self-name, locale docs, release asset naming | 3 | 97% |
 
 ## 6. Measurable KPIs & Success Criteria
@@ -68,3 +68,4 @@ Registration: blueprint-sync to kanban after Gate 1 reaudit; execution starts on
 - D-4: Deferred by decision (migration-grade, not renames): Tauri `identifier` (io.github.aenvo.muselink) stays — it keys WebView data and macOS TCC grants; updater pubkey stays until a release-migration campaign; legacy `/api` shim stays behind its existing opt-in gate. Release asset rename (Phase 03 chunk 3.3) is bundled with the next release cut because it touches updater/zsync/checksum URLs.
 - D-5: ACS-side changes (Phase 02 chunk 2.3) are behind the two-session lane-split choke point: broadcast to the orchestrator lane + bus_lock on shared files before touching `src/internal/server/server.go` or equivalent shared surfaces; MuseLink-repo phases need no such lock.
 - D-6: Gate 1 self-audit (Daan, 2026-12-10): P01 96% (probe/ladder/lock map complete from R2; risk = R1 funnel semantics + live drill dependence), P02 94% (env matrix depends on R1 + approved WARP A/B live test), P03 97% (R4 evidence complete; risk = asset-rename blast radius in release lane). Suite confidence = lowest phase = 94%. R1 landing triggers reaudit before Gate 2.
+- D-7: Gate 1 reaudit (Daan, 2026-12-10, after R1): R1 ranked stale long-lived DERP/underlying hostile egress (daemon via local HTTP proxy 127.0.0.1:41987 + WARP full-tunnel routes) above stale funnel session; live ladder rungs executed same day — break-derp-conns+restun, funnel reset+reapply, daemon de-proxy (tailscaled-env.txt NO_PROXY) + service restart, force-prefer-derp tok (reverted) — all FAILED to revive the public leg from this host, which discriminates against one-off stale config and for a persistent environmental binding (WARP A/B disconnect still pending owner approval; reboot/bugreport are last resorts). Ladder order updated in Phase 01 (break-derp-conns first rung; HOST_EGRESS_SUSPECT classification from R1 Q5). Confidence raised: P01 97%, P02 95%, P03 97%; suite = 95%. Ready for Hard Gate 2; implementation chunks remain blocked until approval.

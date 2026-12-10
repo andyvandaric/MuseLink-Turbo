@@ -28,7 +28,7 @@ RED: MuseLink client-construction tests asserting proxy policy per call class; A
 
 ## 7. Micro-Chunk Dispatch Units
 - Chunk 2.1 — MuseLink proxy policy. Anchors: workspace_path = `muselink-turbo/muse-connector/src-tauri`; ground_truth = R2 reqwest census + `cargo tree` feature verification; file_boundaries = `lib.rs`, `updater.rs`, `Cargo.toml` (only if feature change needed, named); template_contracts = existing stage-tagged probe errors.
-- Chunk 2.2 — Doctor env diagnostics + operator guidance. Anchors: workspace_path = same crate; ground_truth = R3 matrix (route fragments, warp-cli presence, netcheck fields); file_boundaries = `tunnel.rs` diagnostics + Connection/Doctor copy surfaces; template_contracts = existing Doctor (A1/A2) extraction patterns.
+- Chunk 2.2 — Doctor env diagnostics + operator guidance. Anchors: workspace_path = same crate; ground_truth = R3 matrix (route fragments, warp-cli presence, netcheck fields) + R1 daemon findings (tshttpproxy via local proxy for controlplane, tailscaled-env.txt NO_PROXY treatment, log-signature routing); file_boundaries = `tunnel.rs` diagnostics + Connection/Doctor copy surfaces; template_contracts = existing Doctor (A1/A2) extraction patterns.
 - Chunk 2.3 — ACS transport normalization (GATED). Anchors: workspace_path = `agnostic-config-suites-sc-dev/src`; ground_truth = R2 ACS census (P1/P2/P3 lists); file_boundaries = transport construction sites named in census + daemon startup env augmentation; template_contracts = existing `museweb` direct-transport pattern + `ProbeServe` verification. Precondition: broadcast to orchestrator lane (sess-acs-24128) + bus_lock on shared files before first edit; release lock after commit.
 
 ## 8. DoD Checklist
