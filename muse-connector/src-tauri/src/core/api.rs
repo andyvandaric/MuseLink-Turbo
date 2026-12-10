@@ -5545,6 +5545,53 @@ mod tests {
         assert_eq!(view["status"], "timed_out", "refetch view: {view}");
     }
 
+    #[tokio::test]
+    async fn exec_poll_abort_resume_by_job_id() {
+        let e = Arc::new(exec_env());
+        let body = r#"{"root":"work","mode":"powershell","command":"Start-Sleep -Seconds 5","reason":"-241 conformance poll-abort-resume","wait_ms":0}"#;
+        let (code, view) = exec_submit(&e, body).await;
+        assert_eq!(code, 202, "submit view: {view}");
+        let job_id = view["job_id"].as_str().unwrap().to_string();
+
+        // Start a long-poll in a spawned task, then abort it after
+        // ~200ms, simulating a client dropping the poll connection
+        // mid-wait. Abort honesty: the harness `call()` drives the
+        // router in-process via `Router::oneshot`, so there is no
+        // socket to drop. Aborting the task drops that oneshot
+        // future (and with it the `agent_exec_status` handler
+        // future) at its current await point — normally the
+        // `rx.changed()` long-poll wait. The handler's initial
+        // subscribe runs in `spawn_blocking`, which is not
+        // cancellable: dropping its handle lets that read-only
+        // closure run to completion detached. Neither path mutates
+        // the job, which is the production property under test: a
+        // dropped poll abandons the handler, never the job.
+        let e_poll = Arc::clone(&e);
+        let job_id_poll = job_id.clone();
+        let poll = tokio::spawn(async move { exec_status(&e_poll, &job_id_poll, 15_000).await });
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        poll.abort();
+        let aborted = poll.await;
+        let err = aborted.unwrap_err();
+        assert!(err.is_cancelled(), "poll task should be cancelled: {err}");
+
+        // The abort itself left no error state on the job: an
+        // immediate fetch by job_id succeeds.
+        let (code, view) = exec_status(&e, &job_id, 0).await;
+        assert_eq!(code, 200, "post-abort fetch view: {view}");
+        let status = view["status"].as_str().unwrap_or_default();
+        assert!(
+            status == "running" || status == "completed",
+            "post-abort fetch view: {view}"
+        );
+
+        // Resume by job_id: fetch again and wait for the terminal view.
+        let (code, view) = exec_status(&e, &job_id, 15_000).await;
+        assert_eq!(code, 200, "resumed fetch view: {view}");
+        assert_eq!(view["status"], "completed", "resumed fetch view: {view}");
+        assert_eq!(view["exit_code"], 0, "resumed fetch view: {view}");
+    }
+
     fn urlencode(s: &str) -> String {
         let mut out = String::new();
         for b in s.bytes() {

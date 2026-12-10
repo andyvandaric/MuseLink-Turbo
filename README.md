@@ -111,6 +111,15 @@ fixed.
 - **Controlled command execution (Windows)**: off by default; when enabled, commands run in a per-workspace write-restricted sandbox under a 3-tier approval model, with an optional out-of-band web approval console (independent PIN, memory-only timed auto-approve) that Muse tokens cannot reach. A prompt-injected agent cannot approve its own commands or widen its own access.
 - **Desktop controls**: merged, filterable access/runtime logs with export, disk and index management, background update checks with desktop notifications, a tray shortcut for new versions, in-app changelog modals, silent startup launch and minimize-to-tray, and a Simplified Chinese / English / Japanese / Korean UI.
 
+## Agent API exec contract
+
+Command execution is async-first: submit a job, then poll for its result by job id. Long work never rides on a single held connection.
+
+- **Submit** — `POST /agent/v1/exec` returns `202` with a `job_id` immediately by default: when `wait_ms` is omitted it defaults to `0` (`DEFAULT_WAIT_MS`), so submit does not wait for completion. An explicit submit `wait_ms` is clamped to `MAX_WAIT_MS` = 10000 ms (`exec_policy.rs`).
+- **Poll** — `GET /agent/v1/exec/{job_id}` polls are idempotent and resumable. Poll with `wait_ms` guidance of `<= 20000` ms; the poll wait is capped by `MAX_STATUS_WAIT_MS` = 25000 ms (`exec_runtime.rs`). A dropped poll never fails the job — fetch again by `job_id`.
+- **Job deadline** — `timeout_sec` is set per request (default 60s internal policy, `DEFAULT_TIMEOUT_SEC`; max 300). When a job outlives its deadline, the fetched view reports status `"timed_out"` as data; the fetch itself still succeeds.
+- **Sync budget** — use a blocking-style wait only for commands expected to finish in under 50% of the job deadline; everything else should submit and poll.
+
 ## App preview
 
 The setup guide in the lower-right corner walks you through granting file access, preparing a connection endpoint, connecting Muse, and testing it for the first time. Return to **Connection** to choose Tailnet-only or public endpoints and manage per-Muse tokens, or **File Access** to adjust authorized folders, command sandboxing, cross-device remote approval, and tiered timed auto-approve.
