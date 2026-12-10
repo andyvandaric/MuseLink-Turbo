@@ -7,11 +7,11 @@
 **Tier:** 2 (Mandatory PRD — daemon lifecycle + multi-surface env behavior)
 **Current Version:** DRAFT — Gate 1 reaudit recorded after R1 landing (2026-12-10); awaiting Hard Gate 2 (MAZ)
 **Target Release Version:** pasca-suite hardening -241 chunks berjalan; Fase 03 chunk aset rilis terikat rilis berikutnya (kandidat v0.5.4)
-**Status:** DRAFT — Gate 1 reaudit PASS 95% (not approved; no implementation chunk may start before Gate 2)
+**Status:** DRAFT — Gate 1 reaudit PASS 93% (not approved; no implementation chunk may start before Gate 2)
 **Created:** 2026-12-10
 **Last Updated:** 2026-12-10
-**Verification Verdict:** Gate 1 reaudit PASS 95% (lowest phase, after R1 + live ladder rungs 1/2/3/5 executed and failed — see D-7); ready for Hard Gate 2 (MAZ)
-**Confidence Score:** 95%
+**Verification Verdict:** Gate 1 reaudit PASS 93% (lowest phase — Phase 04 pending R5 audit; after R1 + live ladder rungs 1/2/3/5 executed and failed, see D-7/D-8); ready for Hard Gate 2 (MAZ) after R5 chunk 4.0 folds in
+**Confidence Score:** 93%
 **Next Milestone:** Hard Gate 2 approval (MAZ) -> chunk dispatch Wave 1 (Phase 01 + Phase 03 chunks 3.1-3.2)
 **Primary Keywords:** muselink-turbo, auto-heal, tailscale-funnel, public-probe, warp, proxy, wireguard, vpn, resilience, product-separation
 **Baseline Audit Reference:** R2 supervisor+ACS audit (2026-12-10); R3 live env matrix (2026-12-10 12:45-12:48 WIB); R4 product-separation audit @35f0e59; insiden funnel publik mati 2026-12-10 (VM retest STOP langkah 1-2, nol audit arrival); suite `muselink-agent-transport-hardening` (approved, berjalan terpisah)
@@ -28,6 +28,7 @@ No new pages. The Connection page gains an honest verified state (reusing the -2
 | W1 | 01 (auto-heal supervisor) | R1 landed + Gate 2 | yes (supervisor surface only) |
 | W1 | 03 chunks 3.1-3.2 (runtime strings, locale docs) | — (independent of tunnel logic) | yes (frontend/copy surface) |
 | W2 | 02 (environment resilience) | 01 probe contract stable; ACS chunk additionally needs Anke broadcast + bus_lock (lane-split choke point) | no — shared probe/proxy surface |
+| W2 | 04 (Switchback coexistence) | chunk 4.0 audit sign-off; 01 probe contract | no — single egress surface (Switchback repo) |
 | Release gate | 03 chunk 3.3 (asset rename) | next release cut (candidate v0.5.4) | no — bundled with release workflow changes |
 
 ## 5. Sub-Phase Breakdown Table
@@ -36,6 +37,7 @@ No new pages. The Connection page gains an honest verified state (reusing the -2
 | 01 | Tunnel auto-heal: anti-hairpin public probe + heal ladder + lock hygiene | 4 | 97% |
 | 02 | Environment resilience: proxy policy, WARP/VPN/WireGuard coexistence, ACS transport normalization | 3 | 95% (pending live WARP A/B) |
 | 03 | Product separation: runtime self-name, locale docs, release asset naming | 3 | 97% |
+| 04 | Egress coexistence: Switchback app-only scope contract + enforcement | 4 | 93% (pending R5 audit) |
 
 ## 6. Measurable KPIs & Success Criteria
 - KPI-1: a dead public Funnel path (node CLI green) is detected within 3 probe cycles (<=3 min at the 60s probe cadence) and published as degraded with the probe timestamp — never `Up`.
@@ -44,6 +46,7 @@ No new pages. The Connection page gains an honest verified state (reusing the -2
 - KPI-4: environment matrix sign-off — local-only, dead-env-proxy, WARP on, WARP off (A/B), VPN/WireGuard route present: install dir `MuseLink-Turbo`, localhost API answers, configured tunnel verifies or degrades honestly, and no ts.net/loopback/updater call dies on env-proxy handling.
 - KPI-5: zero runtime self-name residue: grep gate over `muse-connector/src/**` + approval assets + updater strings finds no instance of the app calling itself "MuseLink" (upstream-attribution contexts exempt and listed); no "MuseLink Turbo" (space) variant remains on touched surfaces.
 - KPI-6: ACS ts.net/CGNAT/updater/GitHub-path clients survive a dead env proxy (transport-level tests), while loopback behavior remains unchanged.
+- KPI-7: Switchback scope truth — in App-Only mode, bypass-listed daemons (tailscaled, muse-connector, ACS) show no WARP route capture and no firewall block for tailnet/CGNAT/DERP/control destinations (route + rule evidence), while enrolled OpenCode egress and /64 rotation remain intact (E2E-R5).
 - Traceability: R3 WARP-hijack verdict -> Phase 02 chunk 2.2 + Phase 01 probe-caveat design; R2 lock/supervisor map -> Phase 01; R2 ACS P1 transport list -> Phase 02 chunk 2.3; R4 separation table -> Phase 03; -241 Phase 03 verified-field surface -> Phase 01 chunk 1.1 plumbing (shared, not reopened).
 
 ## 7. Concrete End-to-End Test Scenarios
@@ -69,3 +72,4 @@ Registration: blueprint-sync to kanban after Gate 1 reaudit; execution starts on
 - D-5: ACS-side changes (Phase 02 chunk 2.3) are behind the two-session lane-split choke point: broadcast to the orchestrator lane + bus_lock on shared files before touching `src/internal/server/server.go` or equivalent shared surfaces; MuseLink-repo phases need no such lock.
 - D-6: Gate 1 self-audit (Daan, 2026-12-10): P01 96% (probe/ladder/lock map complete from R2; risk = R1 funnel semantics + live drill dependence), P02 94% (env matrix depends on R1 + approved WARP A/B live test), P03 97% (R4 evidence complete; risk = asset-rename blast radius in release lane). Suite confidence = lowest phase = 94%. R1 landing triggers reaudit before Gate 2.
 - D-7: Gate 1 reaudit (Daan, 2026-12-10, after R1): R1 ranked stale long-lived DERP/underlying hostile egress (daemon via local HTTP proxy 127.0.0.1:41987 + WARP full-tunnel routes) above stale funnel session; live ladder rungs executed same day — break-derp-conns+restun, funnel reset+reapply, daemon de-proxy (tailscaled-env.txt NO_PROXY) + service restart, force-prefer-derp tok (reverted) — all FAILED to revive the public leg from this host, which discriminates against one-off stale config and for a persistent environmental binding (WARP A/B disconnect still pending owner approval; reboot/bugreport are last resorts). Ladder order updated in Phase 01 (break-derp-conns first rung; HOST_EGRESS_SUSPECT classification from R1 Q5). Confidence raised: P01 97%, P02 95%, P03 97%; suite = 95%. Ready for Hard Gate 2; implementation chunks remain blocked until approval.
+- D-8: Phase 04 (Switchback coexistence) added 2026-12-10 at owner direction: Switchback's Windows App-Only mode is UI-scoped (proxy + firewall) over a Full-TUN WARP adapter whose destination fragments capture non-enrolled daemons (R3-proven for tailscaled). The fix is a registry-driven scope contract enforced at route/firewall/env layers (phase-04), consumed by MuseLink/ACS diagnostics as classification only — healing paths in this suite must never fight Switchback by toggling WARP. Suite confidence drops to 93% (Phase 04 pending R5 audit) until chunk 4.0 lands.
