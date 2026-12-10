@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "MuseLink Turbo",
+  "productName": "MuseLink-Turbo",
   "mainBinaryName": "muse-connector",
   "version": "0.5.3",
   "identifier": "io.github.aenvo.muselink",
@@ -13,7 +13,7 @@
   "app": {
     "windows": [
       {
-        "title": "MuseLink Turbo",
+        "title": "MuseLink-Turbo",
         "width": 720,
         "height": 680,
         "resizable": true,

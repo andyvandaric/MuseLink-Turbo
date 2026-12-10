@@ -1,19 +1,19 @@
-# MuseLink Turbo - one-line installer for Windows
+# MuseLink-Turbo - one-line installer for Windows
 #   irm https://raw.githubusercontent.com/andyvandaric/MuseLink-Turbo/main/install.ps1 | iex
 # Downloads the latest release's muse-connector.exe, verifies its SHA256
 # against the release's SHA256SUMS.txt, installs it into
-# %LOCALAPPDATA%\MuseLink and launches it.
+# %LOCALAPPDATA%\MuseLink-Turbo and launches it.
 # Set MUSELINK_INSTALL_NO_LAUNCH=1 to skip the launch.
 $ErrorActionPreference = 'Stop'
 $repo = 'andyvandaric/MuseLink-Turbo'
 $base = "https://github.com/$repo/releases/latest/download"
 
 if (Get-Process muse-connector -ErrorAction SilentlyContinue) {
-    Write-Host 'MuseLink is currently running. Quit it from the tray icon first, then run this installer again.'
+    Write-Host 'MuseLink-Turbo is currently running. Quit it from the tray icon first, then run this installer again.'
     return
 }
 
-$dir = Join-Path $env:LOCALAPPDATA 'MuseLink'
+$dir = Join-Path $env:LOCALAPPDATA 'MuseLink-Turbo'
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
 $exe = Join-Path $dir 'muse-connector.exe'
 $tmp = Join-Path $env:TEMP 'muse-connector-download.exe'
@@ -34,8 +34,8 @@ if ($actual -ne $expected) {
 }
 Move-Item $tmp $exe -Force
 $ver = (Get-Item $exe).VersionInfo.ProductVersion
-Write-Host "MuseLink $ver installed to $exe (SHA256 verified)."
+Write-Host "MuseLink-Turbo $ver installed to $exe (SHA256 verified)."
 if ($env:MUSELINK_INSTALL_NO_LAUNCH -ne '1') {
     Start-Process $exe
-    Write-Host 'MuseLink launched.'
+    Write-Host 'MuseLink-Turbo launched.'
 }
