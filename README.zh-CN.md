@@ -1,22 +1,22 @@
 <p align="center">
-  <img src="assets/muselink-logo.png" alt="MuseLink 应用图标" width="128">
+  <img src="assets/muselink-logo.png" alt="MuseLink-Turbo 应用图标" width="128">
 </p>
 
 <h1 align="center">MuseLink-Turbo：Muse 远程与多设备连接器</h1>
 
-**MuseLink-Turbo** 是本分支的所在地：一个为长时间运行的 Muse 代理工作而独立维护的 MuseLink 版本，在 [andyvandaric/MuseLink-Turbo](https://github.com/andyvandaric/MuseLink-Turbo) 公开开发，构建发布在本分支的[发布页](https://github.com/andyvandaric/MuseLink-Turbo/releases)。
+**MuseLink-Turbo** 是为长时间运行的 Muse 工作而独立定位的连接器，在 [andyvandaric/MuseLink-Turbo](https://github.com/andyvandaric/MuseLink-Turbo) 公开开发，构建发布在其[发布页](https://github.com/andyvandaric/MuseLink-Turbo/releases)。
 
-MuseLink 最初由 Aenvo 创建，采用 MIT 许可证发布。本分支独立维护，与 Aenvo 无隶属关系，也未获得其背书。
+MuseLink-Turbo 独立维护，与 Aenvo 无隶属关系，也未获得其背书。其源自 MuseLink 代码库的出处见下方[许可证与致谢](#许可证与致谢)。
 
 ## TL;DR
 
-MuseLink-Turbo 是 MuseLink 的一个分支，它把 Muse 连接到你自己的 Windows、Linux 和 macOS 电脑上，然后退到幕后。可信的 Muse 令牌可以持有**持久的 Turbo 授权**（不必每个任务都点一次批准），每个令牌带有自己的**执行模式**（沙箱或完全访问，与 Turbo 相互独立），**Preprod 预发布配置**则让你在正式安装旁边并行测试。其余一切（连接端点、目录授权范围、审批台）都与上游 MuseLink 保持一致。
+MuseLink-Turbo 把 Muse 连接到你自己的 Windows、Linux 和 macOS 电脑上，然后退到幕后。可信的 Muse 令牌可以持有**持久的 Turbo 授权**（不必每个任务都点一次批准），每个令牌带有自己的**执行模式**（沙箱或完全访问，与 Turbo 相互独立），**Preprod 预发布配置**则让你在正式安装旁边并行测试。连接端点、目录授权范围和审批台都围绕这种长时间运行模式构建。
 
 **下载：**[最新分支版本](https://github.com/andyvandaric/MuseLink-Turbo/releases/latest) · **第一次看？**从[指南系列](https://uikode.com/blog/muselink-turbo-ai-agents-on-your-own-machine/)开始（英文）。
 
 ## 为什么要有 MuseLink-Turbo
 
-上游 MuseLink 已经解决了最难的部分：在 Muse 与你自己的电脑之间建立一条安全、范围受控、可审计的连接。如果你每次只让代理工作几分钟，它已经足够。
+在 Muse 与你自己的电脑之间建立一条安全、范围受控、可审计的连接，是这里最难的部分，也是整个产品的基础。如果你每次只让代理工作几分钟，这个基础就已经足够了。
 
 Turbo 面向的是另一种用法：连续工作数小时的代理。当一个 Muse 会话在你的机器上跑一个漫长的构建、测试、修复循环时，上游的两个默认设置开始碍事。每个命令都要等人工点一次批准，人一离开循环就停摆；而沙箱决策是按安装一刀切，真实工作却混合着需要谨慎沙箱的任务和确实需要完整机器权限的任务。
 

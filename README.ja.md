@@ -1,22 +1,22 @@
 <p align="center">
-  <img src="assets/muselink-logo.png" alt="MuseLink アプリアイコン" width="128">
+  <img src="assets/muselink-logo.png" alt="MuseLink-Turbo アプリアイコン" width="128">
 </p>
 
 <h1 align="center">MuseLink-Turbo: Muse 向けリモート・マルチデバイスコネクタ</h1>
 
-**MuseLink-Turbo** はこのフォークの本拠地です。長時間動く Muse の作業のために独立して維持される MuseLink で、[andyvandaric/MuseLink-Turbo](https://github.com/andyvandaric/MuseLink-Turbo) で公開開発され、ビルドは[フォークのリリースページ](https://github.com/andyvandaric/MuseLink-Turbo/releases)で配布されます。
+**MuseLink-Turbo** は、長時間動く Muse の作業のための独立したコネクタで、[andyvandaric/MuseLink-Turbo](https://github.com/andyvandaric/MuseLink-Turbo) で公開開発され、ビルドは[リリースページ](https://github.com/andyvandaric/MuseLink-Turbo/releases)で配布されます。
 
-MuseLink はもともと Aenvo によって作成され、MIT ライセンスで公開されました。本フォークは独立して維持されており、Aenvo と提携しておらず、その推奨も受けていません。
+MuseLink-Turbo は独立して維持されており、Aenvo と提携しておらず、その推奨も受けていません。その起源である MuseLink コードベースへの謝意は、下記の[ライセンスと謝辞](#ライセンスと謝辞)に記載されています。
 
 ## TL;DR
 
-MuseLink-Turbo は MuseLink のフォークで、Muse を自分の Windows / Linux / macOS マシンにつなぎ、その後は邪魔をしません。信頼できる Muse トークンは**永続的な Turbo 許可**（ジョブごとの承認クリック不要）を持てます。各トークンには独自の**実行モード**（サンドボックス / フルアクセス、Turbo とは独立）があり、**Preprod プロファイル**で本番の隣にテスト環境を並べられます。それ以外（エンドポイント、フォルダー範囲、承認コンソール）は上流の MuseLink のままです。
+MuseLink-Turbo は Muse を自分の Windows / Linux / macOS マシンにつなぎ、その後は邪魔をしません。信頼できる Muse トークンは**永続的な Turbo 許可**（ジョブごとの承認クリック不要）を持てます。各トークンには独自の**実行モード**（サンドボックス / フルアクセス、Turbo とは独立）があり、**Preprod プロファイル**で本番の隣にテスト環境を並べられます。エンドポイント、フォルダー範囲、承認コンソールは、その長時間実行パターンのために構築されています。
 
 **ダウンロード：**[最新のフォーク版リリース](https://github.com/andyvandaric/MuseLink-Turbo/releases/latest) · **初めての方へ：**[ガイドシリーズ](https://uikode.com/blog/muselink-turbo-ai-agents-on-your-own-machine/)からどうぞ（英語）。
 
 ## なぜ MuseLink-Turbo があるのか
 
-上流の MuseLink は難しい部分をすでに解決しています。Muse と自分のコンピューターの間に、安全で範囲が絞られ、監査可能な接続を作ることです。エージェントを数分動かすだけなら、それで十分です。
+Muse と自分のコンピューターの間に、安全で範囲が絞られ、監査可能な接続を作ることが、ここでの難しい部分であり、その土台です。エージェントを数分だけ動かすなら、その土台だけで十分です。
 
 Turbo はもう一つの使い方のためにあります。何時間も働くエージェントです。Muse セッションがあなたのマシンで長いビルド・テスト・修正ループを回すとき、上流の 2 つのデフォルトが効いてきます。コマンドごとに人間の承認クリックを待つため、席を外すとループが止まります。そしてサンドボックスの判断はインストール単位の二択ですが、実際の作業には慎重にサンドボックス化すべきジョブと、正当にマシン全体が必要なジョブが混ざっています。
 

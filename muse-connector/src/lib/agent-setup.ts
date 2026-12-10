@@ -190,7 +190,7 @@ export function connectorBrief(
       ? `같은 이름의 커넥터가 이미 다른 토큰(또는 다른 URL)에서 사용 중이라면 기존 인증 정보를 덮어쓰지 말고, 기존 커넥터를 유지한 채 메모를 접미사로 붙인 별도 커넥터(예: 「Muse 로컬 파일 - ${deviceName} (${trimmedNote})」)를 만들지 먼저 물어봐 주세요. 동일한 토큰을 갱신하는 경우에만 기존 커넥터를 덮어쓰세요.`
       : `같은 이름의 커넥터가 이미 다른 토큰(또는 다른 URL)에서 사용 중이라면 기존 인증 정보를 덮어쓰지 말고, 기존 토큰을 교체할지 다른 이름으로 새 커넥터를 만들지 먼저 물어봐 주세요.`;
     const serveHint = tailnetOnly
-      ? `\n현재 주소는 Tailscale Serve(동일 Tailnet 내부 전용) 모드입니다. 최초 연결 검증이 시간 초과되거나 도달할 수 없는 경우 먼저 Muse가 같은 Tailnet에 있는지 확인해 주세요. 같은 Tailnet 밖에 있는 경우에만 MuseLink를 잠시 공개 모드(Tailscale Funnel)로 전환해 검증을 마친 뒤 다시 Tailscale Serve로 되돌리도록 안내해 주세요.`
+      ? `\n현재 주소는 Tailscale Serve(동일 Tailnet 내부 전용) 모드입니다. 최초 연결 검증이 시간 초과되거나 도달할 수 없는 경우 먼저 Muse가 같은 Tailnet에 있는지 확인해 주세요. 같은 Tailnet 밖에 있는 경우에만 MuseLink-Turbo를 잠시 공개 모드(Tailscale Funnel)로 전환해 검증을 마친 뒤 다시 Tailscale Serve로 되돌리도록 안내해 주세요.`
       : "";
     const introduction = deviceName
       ? `기기 「${deviceName}」용으로 이름이 「Muse 로컬 파일 - ${deviceName}」인 Custom Connector를 설정해 주세요. HTTPS 기본 URL은 ${origin}, API 접두사는 /agent/v1입니다.${noteLine}
@@ -200,16 +200,16 @@ export function connectorBrief(
     const lines: string[] = [
       "- GET /agent/v1/roots는 roots.search, roots.read, roots.write(및 exec 허용 여부)를 반환하며, 이 토큰에 허용된 별칭 목록을 제공합니다.",
       "- GET /agent/v1/connection은 현재 터널 방식(provider), 노출 범위(exposure: \"tailnet\" 또는 \"public\"), https_port, tailscale_cli_ready, cloudflare_configured, 원격 승인 활성/PIN 설정 여부 등 읽기 전용 연결 상태를 반환합니다(도메인이나 토큰은 반환하지 않음).",
-      "- POST /agent/v1/connection/switch-request는 {\"provider\":\"tailscale_serve\"|\"tailscale_funnel\"|\"cloudflare_named\",\"https_port\":443,\"reason\":\"전환 사유\"}를 받습니다. AI가 임의로 전환할 수 없으며 HTTP 202를 반환한 뒤 PC에 전용 확인 창을 띄웁니다(사용자 확인 후 약 500ms 뒤 전환 실행; GET /agent/v1/connection/switch-request/<request_id>로 결과 조회 가능). HTTP 409 cloudflare_not_configured가 반환되면 채팅으로 Cloudflare 자격 증명이나 토큰을 요구하지 말고, 사용자가 직접 MuseLink 「연결」 탭에서 Cloudflare 네임드 터널 마법사를 완료하도록 단계별로 안내해 주세요.",
+      "- POST /agent/v1/connection/switch-request는 {\"provider\":\"tailscale_serve\"|\"tailscale_funnel\"|\"cloudflare_named\",\"https_port\":443,\"reason\":\"전환 사유\"}를 받습니다. AI가 임의로 전환할 수 없으며 HTTP 202를 반환한 뒤 PC에 전용 확인 창을 띄웁니다(사용자 확인 후 약 500ms 뒤 전환 실행; GET /agent/v1/connection/switch-request/<request_id>로 결과 조회 가능). HTTP 409 cloudflare_not_configured가 반환되면 채팅으로 Cloudflare 자격 증명이나 토큰을 요구하지 말고, 사용자가 직접 MuseLink-Turbo 「연결」 탭에서 Cloudflare 네임드 터널 마법사를 완료하도록 단계별로 안내해 주세요.",
       "- GET /agent/v1/logs?kind=all&limit=30&errors_only=0은 문제 진단용으로 이 토큰 자신의 요청 감사 로그와 마스킹된 터널/인덱스/상태 런타임 이벤트만 반환합니다(최대 50건, 32 KiB 이하, 다른 토큰·원격 승인·원본 로그 파일 제외).",
-      "- POST /agent/v1/client/identity는 {\"name\":\"현재 당신의 이름\"}을 받습니다. 최초 연결 검증 시 한 번 호출해 현재 Muse 이름을 MuseLink에 동기화해 주세요. 이후 대화에서 제가 이름을 변경한 경우 MuseLink의 표시 이름도 동기화할지 먼저 확인을 받고, 동의한 뒤에만 이 엔드포인트로 업데이트하세요(동의 없이 변경하지 마세요).",
+      "- POST /agent/v1/client/identity는 {\"name\":\"현재 당신의 이름\"}을 받습니다. 최초 연결 검증 시 한 번 호출해 현재 Muse 이름을 MuseLink-Turbo에 동기화해 주세요. 이후 대화에서 제가 이름을 변경한 경우 MuseLink-Turbo의 표시 이름도 동기화할지 먼저 확인을 받고, 동의한 뒤에만 이 엔드포인트로 업데이트하세요(동의 없이 변경하지 마세요).",
     ];
     if (caps.read || caps.search) {
       lines.push("- GET /agent/v1/locations/desktop은 로컬 바탕화면의 root, path, absolute_path를 반환합니다. 바탕화면이 허용 범위 안에 있다면 위치를 찾는 데 사용하세요.");
     }
     if (caps.search) {
       lines.push("- POST /agent/v1/search는 {\"name\":\"파일 이름 일부\",\"limit\":30}을 받습니다. 선택 필드: root, extensions, modified_since_ms, modified_before_ms, cursor. 드라이브나 루트 별칭을 알고 있다면 해당 root를 먼저 전달하세요. 결과에는 hits, complete, scanning, backend, scopes와 선택적 next_cursor, retry_after_ms가 포함됩니다. 각 항목은 root, path, kind, size, modified_ms를 가집니다. scanning이 true인 동안에는 현재 결과와 아직 인덱싱 중인 범위를 안내하고 retry_after_ms만큼 기다린 뒤 재시도하세요. 인덱싱이 미완료이거나 complete가 false인 경우 범위가 불완전함을 알려 주세요. 페이지네이션 시에는 next_cursor를 cursor로 전달하고 나머지 쿼리 매개변수는 동일하게 유지하세요.");
-      lines.push("- search가 error search_index_cleared와 함께 HTTP 409를 반환하면 사용자에게 MuseLink의 「설정 → 데이터」를 열어 「인덱스 다시 만들기」를 선택하도록 안내하고, 다시 검색하기 전에 사용자를 기다려 주세요.");
+      lines.push("- search가 error search_index_cleared와 함께 HTTP 409를 반환하면 사용자에게 MuseLink-Turbo의 「설정 → 데이터」를 열어 「인덱스 다시 만들기」를 선택하도록 안내하고, 다시 검색하기 전에 사용자를 기다려 주세요.");
     }
     if (caps.read) {
       lines.push("- GET /agent/v1/list?root=<alias>&path=<상대 폴더>는 폴더 내용을 나열합니다. 루트를 나열할 때는 path를 비워 두세요.");
@@ -240,7 +240,7 @@ ${lines.join("\n")}
       ? `同名のコネクタが既に別のトークン（または別の URL）で使われている場合は、既存の認証情報を上書きせず、既存のコネクタを残してメモを接尾辞にした別コネクタ（例：「Muse ローカルファイル - ${deviceName}（${trimmedNote}）」）を作成するか先に私へ確認してください。同じトークンを更新する場合に限り既存コネクタを上書きしてください。`
       : `同名のコネクタが既に別のトークン（または別の URL）で使われている場合は、既存の認証情報を上書きせず、古いトークンを置き換えるか別の名前で新規作成するか先に私へ確認してください。`;
     const serveHint = tailnetOnly
-      ? `\n現在のアドレスは Tailscale Serve（同一 Tailnet 内のみ到達可能）です。初回セットアップの疎通確認がタイムアウトまたは到達不能となった場合は、まず Muse が同じ Tailnet 内にあるか確認してください。別のネットワークにある場合に限り、MuseLink を一時的にパブリックモード（Tailscale Funnel）へ切り替えて検証し、完了後に Tailscale Serve へ戻すよう私に案内してください。`
+      ? `\n現在のアドレスは Tailscale Serve（同一 Tailnet 内のみ到達可能）です。初回セットアップの疎通確認がタイムアウトまたは到達不能となった場合は、まず Muse が同じ Tailnet 内にあるか確認してください。別のネットワークにある場合に限り、MuseLink-Turbo を一時的にパブリックモード（Tailscale Funnel）へ切り替えて検証し、完了後に Tailscale Serve へ戻すよう私に案内してください。`
       : "";
     const introduction = deviceName
       ? `デバイス「${deviceName}」用に、名前が「Muse ローカルファイル - ${deviceName}」の Custom Connector を設定してください。HTTPS ベース URL は ${origin}、API プレフィックスは /agent/v1 です。${noteLine}
@@ -250,16 +250,16 @@ ${lines.join("\n")}
     const lines: string[] = [
       "- GET /agent/v1/roots は roots.search、roots.read、roots.write（および exec の可否）を返し、このトークンに許可された別名を列挙します。",
       "- GET /agent/v1/connection は現在のトンネル方式（provider）、公開範囲（exposure: \"tailnet\" または \"public\"）、https_port、tailscale_cli_ready、cloudflare_configured、リモート承認と PIN 設定状況など読み取り専用の接続状態を返します（ドメインやトークンは返しません）。",
-      "- POST /agent/v1/connection/switch-request は {\"provider\":\"tailscale_serve\"|\"tailscale_funnel\"|\"cloudflare_named\",\"https_port\":443,\"reason\":\"切替理由\"} を受け付けます。AI による無断切替は不可で、HTTP 202 を返して PC 側に専用の確認ダイアログを表示します（確認後約 500ms で切替を実行し、GET /agent/v1/connection/switch-request/<request_id> で状態確認可能）。HTTP 409 cloudflare_not_configured が返った場合は、チャットで Cloudflare の認証情報やトークンを送らせず、MuseLink の「接続」タブでローカルの Cloudflare 名前付きトンネル設定を完了するよう手順を案内してください。",
+      "- POST /agent/v1/connection/switch-request は {\"provider\":\"tailscale_serve\"|\"tailscale_funnel\"|\"cloudflare_named\",\"https_port\":443,\"reason\":\"切替理由\"} を受け付けます。AI による無断切替は不可で、HTTP 202 を返して PC 側に専用の確認ダイアログを表示します（確認後約 500ms で切替を実行し、GET /agent/v1/connection/switch-request/<request_id> で状態確認可能）。HTTP 409 cloudflare_not_configured が返った場合は、チャットで Cloudflare の認証情報やトークンを送らせず、MuseLink-Turbo の「接続」タブでローカルの Cloudflare 名前付きトンネル設定を完了するよう手順を案内してください。",
       "- GET /agent/v1/logs?kind=all&limit=30&errors_only=0 は、トラブルシューティング用にこのトークン自身の監査ログとマスク済みのトンネル／インデックス／状態イベントのみを返します（最大 50 件・32 KiB 以下、他トークンやリモート承認、生ログファイルは対象外）。",
-      "- POST /agent/v1/client/identity は {\"name\":\"現在のあなたの名前\"} を受け付けます。初回接続の検証時に 1 回呼び出し、現在の Muse 名を MuseLink へ同期してください。今後、会話内で私から名前を変更された場合は、MuseLink 側の表示名も同期してよいか先に私へ確認し、同意を得てからこのエンドポイントで更新してください（無断で変更しないでください）。",
+      "- POST /agent/v1/client/identity は {\"name\":\"現在のあなたの名前\"} を受け付けます。初回接続の検証時に 1 回呼び出し、現在の Muse 名を MuseLink-Turbo へ同期してください。今後、会話内で私から名前を変更された場合は、MuseLink-Turbo 側の表示名も同期してよいか先に私へ確認し、同意を得てからこのエンドポイントで更新してください（無断で変更しないでください）。",
     ];
     if (caps.read || caps.search) {
       lines.push("- GET /agent/v1/locations/desktop はローカルデスクトップの root、path、absolute_path を返します。デスクトップが許可範囲内にある場合、その場所の特定に使ってください。");
     }
     if (caps.search) {
       lines.push("- POST /agent/v1/search は {\"name\":\"ファイル名の一部\",\"limit\":30} を受け付けます。任意フィールド: root、extensions、modified_since_ms、modified_before_ms、cursor。ドライブまたはルート別名が分かる場合は、その root を先に渡してください。結果には hits、complete、scanning、backend、scopes、任意の next_cursor と retry_after_ms が含まれます。各ヒットには root、path、kind、size、modified_ms があります。scanning が true の間は、現在の結果とまだインデックス中のスコープを示し、retry_after_ms 待ってから再試行してください。インデックスが未完了、または complete が false の場合は、カバー範囲が不完全だと伝えてください。ページングする場合は next_cursor を cursor として渡し、他のクエリパラメータは同じに保ってください。");
-      lines.push("- search が error search_index_cleared とともに HTTP 409 を返した場合は、MuseLink の「設定 → データ」を開いて「インデックスを再作成」を選択するようユーザーに伝えてください。再検索する前にユーザーを待ってください。");
+      lines.push("- search が error search_index_cleared とともに HTTP 409 を返した場合は、MuseLink-Turbo の「設定 → データ」を開いて「インデックスを再作成」を選択するようユーザーに伝えてください。再検索する前にユーザーを待ってください。");
     }
     if (caps.read) {
       lines.push("- GET /agent/v1/list?root=<alias>&path=<相対フォルダー> はフォルダーを一覧します。ルートを一覧する場合は path を空にしてください。");
@@ -290,7 +290,7 @@ ${lines.join("\n")}
       ? `If a connector with the same name already exists for a different token (or a different URL), do not overwrite its existing credential—ask me first whether to keep the existing connector and create a separate one suffixed with the note (e.g., “Muse Local Files - ${deviceName} (${trimmedNote})”). Only update an existing connector in place when replacing the same token.`
       : `If a connector with the same name already exists for a different token (or a different URL), do not overwrite its existing credential—ask me first whether to replace the old token or choose a distinct name for a separate connector.`;
     const serveHint = tailnetOnly
-      ? `\nThis address uses Tailscale Serve (Tailnet-only, reachable only within the same Tailnet). If the initial setup verification times out or is unreachable, first confirm that Muse is on the same Tailnet; only if it is outside this Tailnet, ask me to temporarily switch MuseLink to a public mode (Tailscale Funnel) for verification and switch back to Tailscale Serve afterward.`
+      ? `\nThis address uses Tailscale Serve (Tailnet-only, reachable only within the same Tailnet). If the initial setup verification times out or is unreachable, first confirm that Muse is on the same Tailnet; only if it is outside this Tailnet, ask me to temporarily switch MuseLink-Turbo to a public mode (Tailscale Funnel) for verification and switch back to Tailscale Serve afterward.`
       : "";
     const introduction = deviceName
       ? `Set up a Custom Connector for the device “${deviceName}”, named “Muse Local Files - ${deviceName}”. Its HTTPS base URL is ${origin} and its API prefix is /agent/v1.${noteLine}
@@ -300,16 +300,16 @@ This connector serves only “${deviceName}”. Ask me which device to use if I 
     const lines: string[] = [
       "- GET /agent/v1/roots returns roots.search, roots.read, roots.write (and exec availability), listing the aliases authorized for this token.",
       "- GET /agent/v1/connection returns read-only connection posture (provider, exposure \"tailnet\" or \"public\", https_port, tailscale_cli_ready, cloudflare_configured, and remote_approval status/pin_configured) without exposing hostnames or tokens.",
-      "- POST /agent/v1/connection/switch-request accepts {\"provider\":\"tailscale_serve\"|\"tailscale_funnel\"|\"cloudflare_named\",\"https_port\":443,\"reason\":\"brief reason\"}. It never switches silently: it returns HTTP 202 and opens a dedicated local confirmation dialog on the computer (switching ~500ms after local confirmation; poll GET /agent/v1/connection/switch-request/<request_id> if reachable). If HTTP 409 cloudflare_not_configured is returned, NEVER ask me to send Cloudflare credentials or tokens in chat—guide me step-by-step to configure the Named Tunnel locally in MuseLink's Connection tab.",
+      "- POST /agent/v1/connection/switch-request accepts {\"provider\":\"tailscale_serve\"|\"tailscale_funnel\"|\"cloudflare_named\",\"https_port\":443,\"reason\":\"brief reason\"}. It never switches silently: it returns HTTP 202 and opens a dedicated local confirmation dialog on the computer (switching ~500ms after local confirmation; poll GET /agent/v1/connection/switch-request/<request_id> if reachable). If HTTP 409 cloudflare_not_configured is returned, NEVER ask me to send Cloudflare credentials or tokens in chat—guide me step-by-step to configure the Named Tunnel locally in MuseLink-Turbo's Connection tab.",
       "- GET /agent/v1/logs?kind=all&limit=30&errors_only=0 returns isolated diagnostic logs for troubleshooting: only this token's own audit entries plus sanitized tunnel/index/health runtime events (max 50 entries, <= 32 KiB; excludes other tokens, /approval records, and raw log files).",
-      "- POST /agent/v1/client/identity accepts {\"name\":\"your current name\"}. Call it once during initial setup verification to register your current Muse name in MuseLink. If I later ask you to change your name in chat, ask me first whether to sync the new name to MuseLink, and call this endpoint only after I confirm (never rename silently).",
+      "- POST /agent/v1/client/identity accepts {\"name\":\"your current name\"}. Call it once during initial setup verification to register your current Muse name in MuseLink-Turbo. If I later ask you to change your name in chat, ask me first whether to sync the new name to MuseLink-Turbo, and call this endpoint only after I confirm (never rename silently).",
     ];
     if (caps.read || caps.search) {
       lines.push("- GET /agent/v1/locations/desktop returns root, path, and the absolute_path of the local Desktop. Use this to locate the Desktop if it is within the authorized scope.");
     }
     if (caps.search) {
       lines.push("- POST /agent/v1/search accepts {\"name\":\"part of the file name\",\"limit\":30}. Optional fields: root, extensions, modified_since_ms, modified_before_ms, and cursor. If you know the drive or root alias, pass it as root first. Results include hits, complete, scanning, backend, scopes, and optional next_cursor and retry_after_ms. Each hit has root, path, kind, size, and modified_ms. When scanning is true, show the current results and scopes still being indexed, wait for retry_after_ms, and try again. If indexing is unfinished or complete is false, say that coverage is incomplete. To paginate, pass next_cursor as cursor and keep the other query parameters the same.");
-      lines.push("- If search returns HTTP 409 with search_index_cleared, ask the user to open Settings → Data in MuseLink and select Rebuild index. Wait for the user before searching again.");
+      lines.push("- If search returns HTTP 409 with search_index_cleared, ask the user to open Settings → Data in MuseLink-Turbo and select Rebuild index. Wait for the user before searching again.");
     }
     if (caps.read) {
       lines.push("- GET /agent/v1/list?root=<alias>&path=<relative-folder> lists a folder. Use an empty path to list the root.");
@@ -349,9 +349,9 @@ Once setup is complete, first call POST /agent/v1/client/identity to sync your c
   const lines: string[] = [
     "- GET /agent/v1/roots 返回 roots.search、roots.read、roots.write（以及 exec 是否可用），各自列出此令牌实际获授权的目录别名。",
     "- GET /agent/v1/connection 返回只读连接姿态（provider、exposure 为 \"tailnet\" 或 \"public\"、https_port、tailscale_cli_ready、cloudflare_configured，以及 remote_approval 启用与 PIN 配置状态），绝不返回域名或凭据。",
-    "- POST /agent/v1/connection/switch-request 接收 {\"provider\":\"tailscale_serve\"|\"tailscale_funnel\"|\"cloudflare_named\",\"https_port\":443,\"reason\":\"简要原因\"}。绝不静默切换：返回 HTTP 202 并在本机弹出专用确认窗（我本机点确认后约 500ms 再执行切换；同域名下可通过 GET /agent/v1/connection/switch-request/<request_id> 查询状态）。若返回 HTTP 409 cloudflare_not_configured，切勿索要 Cloudflare 凭据或 Token，请分步引导我在本机 MuseLink「连接」页通过命名隧道向导完成配置。",
+    "- POST /agent/v1/connection/switch-request 接收 {\"provider\":\"tailscale_serve\"|\"tailscale_funnel\"|\"cloudflare_named\",\"https_port\":443,\"reason\":\"简要原因\"}。绝不静默切换：返回 HTTP 202 并在本机弹出专用确认窗（我本机点确认后约 500ms 再执行切换；同域名下可通过 GET /agent/v1/connection/switch-request/<request_id> 查询状态）。若返回 HTTP 409 cloudflare_not_configured，切勿索要 Cloudflare 凭据或 Token，请分步引导我在本机 MuseLink-Turbo「连接」页通过命名隧道向导完成配置。",
     "- GET /agent/v1/logs?kind=all&limit=30&errors_only=0 返回受控隔离的排障诊断日志：仅包含此令牌自身的访问审计与脱敏后的连接/隧道/索引/健康事件（单次上限 50 条、≤ 32 KiB，不含其他令牌、/approval 审批记录或原始日志文件）。",
-    "- POST /agent/v1/client/identity 接收 {\"name\":\"你的当前名称\"}。首次接入验证时请先调用一次此接口，把你当前的 Muse 名字同步给 MuseLink 便于识别；之后若我在对话中为你改了名字，请先询问我是否同步更新到 MuseLink，得到我明确同意后再调用此接口同步（未经同意切勿擅自改名）。",
+    "- POST /agent/v1/client/identity 接收 {\"name\":\"你的当前名称\"}。首次接入验证时请先调用一次此接口，把你当前的 Muse 名字同步给 MuseLink-Turbo 便于识别；之后若我在对话中为你改了名字，请先询问我是否同步更新到 MuseLink-Turbo，得到我明确同意后再调用此接口同步（未经同意切勿擅自改名）。",
   ];
   if (caps.read || caps.search) {
     lines.push("- GET /agent/v1/locations/desktop 返回 root、path 和本机桌面的 absolute_path。需要定位桌面时使用，桌面须在授权范围内。");

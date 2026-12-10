@@ -1,22 +1,22 @@
 <p align="center">
-  <img src="assets/muselink-logo.png" alt="MuseLink 앱 아이콘" width="128">
+  <img src="assets/muselink-logo.png" alt="MuseLink-Turbo 앱 아이콘" width="128">
 </p>
 
 <h1 align="center">MuseLink-Turbo: Muse용 원격 및 멀티 디바이스 커넥터</h1>
 
-**MuseLink-Turbo**는 이 포크의 본거지입니다. 오래 실행되는 Muse 작업을 위해 독립적으로 유지되는 MuseLink로, [andyvandaric/MuseLink-Turbo](https://github.com/andyvandaric/MuseLink-Turbo)에서 공개 개발되며 빌드는 [포크 릴리스 페이지](https://github.com/andyvandaric/MuseLink-Turbo/releases)에 게시됩니다.
+**MuseLink-Turbo**는 오래 실행되는 Muse 작업을 위한 독립 커넥터로, [andyvandaric/MuseLink-Turbo](https://github.com/andyvandaric/MuseLink-Turbo)에서 공개 개발되며 빌드는 [릴리스 페이지](https://github.com/andyvandaric/MuseLink-Turbo/releases)에 게시됩니다.
 
-MuseLink는 원래 Aenvo가 만들었으며 MIT 라이선스로 공개되었습니다. 이 포크는 독립적으로 유지되며 Aenvo와 제휴하지 않았고, 그 보증도 받지 않았습니다.
+MuseLink-Turbo는 독립적으로 유지되며 Aenvo와 제휴하지 않았고, 그 보증도 받지 않았습니다. MuseLink 코드베이스에서 비롯된 출처는 아래 [라이선스 및 감사](#라이선스-및-감사)에 명시되어 있습니다.
 
 ## TL;DR
 
-MuseLink-Turbo는 MuseLink의 포크로, Claude를 자신의 Windows, Linux, macOS 컴퓨터에 연결한 뒤에는 방해하지 않습니다. 신뢰할 수 있는 Muse 토큰은 **영구 Turbo 권한**(작업마다 승인 클릭 불필요)을 가질 수 있고, 각 토큰에는 고유한 **실행 모드**(샌드박스 또는 전체 접근, Turbo와 독립)가 있으며, **Preprod 프로필**로 운영 환경 옆에 테스트 환경을 나란히 둘 수 있습니다. 그 외의 모든 것(엔드포인트, 폴더 범위, 승인 콘솔)은 업스트림 MuseLink와 동일하게 동작합니다.
+MuseLink-Turbo는 Muse를 자신의 Windows, Linux, macOS 컴퓨터에 연결한 뒤에는 방해하지 않습니다. 신뢰할 수 있는 Muse 토큰은 **영구 Turbo 권한**(작업마다 승인 클릭 불필요)을 가질 수 있고, 각 토큰에는 고유한 **실행 모드**(샌드박스 또는 전체 접근, Turbo와 독립)가 있으며, **Preprod 프로필**로 운영 환경 옆에 테스트 환경을 나란히 둘 수 있습니다. 엔드포인트, 폴더 범위, 승인 콘솔은 그 장기 실행 패턴을 위해 구축되었습니다.
 
 **다운로드:** [최신 포크 릴리스](https://github.com/andyvandaric/MuseLink-Turbo/releases/latest) · **처음이신가요?** [가이드 시리즈](https://uikode.com/blog/muselink-turbo-ai-agents-on-your-own-machine/)부터 시작하세요(영어).
 
 ## MuseLink-Turbo가 존재하는 이유
 
-업스트림 MuseLink는 이미 어려운 부분을 해결했습니다. Claude와 자신의 컴퓨터 사이에 안전하고 범위가 제한되며 감사 가능한 연결을 만드는 것입니다. 에이전트를 한 번에 몇 분만 실행한다면 그것으로 충분합니다.
+Muse와 자신의 컴퓨터 사이에 안전하고 범위가 제한되며 감사 가능한 연결을 만드는 것이 여기서 어려운 부분이며, 그 토대가 됩니다. 에이전트를 한 번에 몇 분만 실행한다면 그 토대만으로 충분합니다.
 
 Turbo는 다른 사용 방식을 위해 존재합니다. 몇 시간씩 일하는 에이전트입니다. Muse 세션이 사용자의 컴퓨터에서 긴 빌드-테스트-수정 루프를 돌릴 때, 업스트림의 두 가지 기본값이 걸리기 시작합니다. 모든 명령이 사람의 승인 클릭을 기다리므로 자리를 비우면 루프가 멈춥니다. 그리고 샌드박스 결정은 설치 단위의 전부 아니면 전무인데, 실제 작업에는 신중하게 샌드박스화할 작업과 정당하게 컴퓨터 전체가 필요한 작업이 섞여 있습니다.
 

@@ -17,7 +17,7 @@
       notifyOn: "提醒已开",
       logout: "退出并解绑",
       pairTitle: "配对审批设备",
-      pairDesc: "在目标受控电脑的 MuseLink「文件权限 → 远程审批」中生成一次性配对码并输入（3分钟有效）。",
+      pairDesc: "在目标受控电脑的 MuseLink-Turbo「文件权限 → 远程审批」中生成一次性配对码并输入（3分钟有效）。",
       pairCodeLabel: "配对码",
       pairDeviceLabel: "本机设备名",
       pairSubmit: "验证并绑定此浏览器",
@@ -125,7 +125,7 @@
       toastSessionsOff: "已撤销目录 4 小时授权。",
       toastTokenDisabled: "已停用该 Muse 并中止其命令。",
       toastRevoked: "当前审批设备会话已被撤销，请重新配对。",
-      notifyTitle: "MuseLink 待审批命令",
+      notifyTitle: "MuseLink-Turbo 待审批命令",
       tags: {
         sensitive_path: "涉及敏感目录",
         unsandboxed: "跳出写受限沙箱",
@@ -173,7 +173,7 @@
       notifyOn: "Alerts On",
       logout: "Sign Out & Unbind",
       pairTitle: "Pair Approval Device",
-      pairDesc: "Generate a one-time pairing code in MuseLink on the target PC (File Access → Remote Approval) and enter it below (valid for 3 minutes).",
+      pairDesc: "Generate a one-time pairing code in MuseLink-Turbo on the target PC (File Access → Remote Approval) and enter it below (valid for 3 minutes).",
       pairCodeLabel: "Pairing Code",
       pairDeviceLabel: "Device Name",
       pairSubmit: "Verify & Bind Browser",
@@ -196,7 +196,7 @@
       sessionsRevokeAll: "Revoke All",
       sessionsEmpty: "No active 4-hour folder grants.",
       tokensTitle: "Emergency Disable Muse",
-      tokensSub: "Disable a Muse token and abort its commands immediately. Re-enable it in MuseLink's Connection page on the target PC.",
+      tokensSub: "Disable a Muse token and abort its commands immediately. Re-enable it in MuseLink-Turbo's Connection page on the target PC.",
       tokensEmpty: "No Muse tokens found.",
       btnDeny: "Deny",
       btnAllowOnce: "Allow Once",
@@ -281,7 +281,7 @@
       toastSessionsOff: "4-hour folder grant revoked.",
       toastTokenDisabled: "Muse disabled and running commands aborted.",
       toastRevoked: "This browser session was revoked. Please pair again.",
-      notifyTitle: "MuseLink Command Approval Needed",
+      notifyTitle: "MuseLink-Turbo Command Approval Needed",
       tags: {
         sensitive_path: "Sensitive Path",
         unsandboxed: "Unsandboxed",
@@ -329,7 +329,7 @@
       notifyOn: "通知オン",
       logout: "終了して解除",
       pairTitle: "承認デバイスをペアリング",
-      pairDesc: "対象 PC の MuseLink「ファイル権限 → リモート承認」でワンタイムペアリングコードを生成して入力してください（3 分間有効）。",
+      pairDesc: "対象 PC の MuseLink-Turbo「ファイル権限 → リモート承認」でワンタイムペアリングコードを生成して入力してください（3 分間有効）。",
       pairCodeLabel: "ペアリングコード",
       pairDeviceLabel: "この端末の名前",
       pairSubmit: "検証してこのブラウザをバインド",
@@ -437,7 +437,7 @@
       toastSessionsOff: "4 時間フォルダ許可を取り消しました。",
       toastTokenDisabled: "Muse を停止し実行中コマンドを中断しました。",
       toastRevoked: "このブラウザの承認セッションは取り消されました。",
-      notifyTitle: "MuseLink コマンド承認が必要です",
+      notifyTitle: "MuseLink-Turbo コマンド承認が必要です",
       tags: {
         sensitive_path: "機密ディレクトリ",
         unsandboxed: "非サンドボックス",
@@ -485,7 +485,7 @@
       notifyOn: "알림 켜짐",
       logout: "종료 및 해제",
       pairTitle: "승인 기기 페어링",
-      pairDesc: "대상 PC의 MuseLink「파일 권한 → 원격 승인」에서 일회용 페어링 코드를 생성해 입력하세요(3분 유효).",
+      pairDesc: "대상 PC의 MuseLink-Turbo「파일 권한 → 원격 승인」에서 일회용 페어링 코드를 생성해 입력하세요(3분 유효).",
       pairCodeLabel: "페어링 코드",
       pairDeviceLabel: "이 기기 이름",
       pairSubmit: "인증 및 브라우저 연결",
@@ -593,7 +593,7 @@
       toastSessionsOff: "4시간 폴더 권한을 철회했습니다.",
       toastTokenDisabled: "Muse를 비활성화하고 명령을 중단했습니다.",
       toastRevoked: "이 브라우저의 승인 세션이 회수되었습니다. 다시 페어링하세요.",
-      notifyTitle: "MuseLink 명령 승인 필요",
+      notifyTitle: "MuseLink-Turbo 명령 승인 필요",
       tags: {
         sensitive_path: "민감 디렉터리",
         unsandboxed: "비샌드박스",
@@ -1525,7 +1525,7 @@
       return;
     }
 
-    $("host-label").textContent = `${t().hostPrefix}${next.host_name || "MuseLink"}`;
+    $("host-label").textContent = `${t().hostPrefix}${next.host_name || "MuseLink-Turbo"}`;
     $("host-label").classList.remove("hidden");
     renderExposure(next.exposure);
 
@@ -1667,7 +1667,7 @@
     }
   }
 
-  // ---- Timed Grant Modal (matches MuseLink desktop TimedGrantDialog) ----
+  // ---- Timed Grant Modal (matches MuseLink-Turbo desktop TimedGrantDialog) ----
   function getSelectedDurationSec() {
     if (modalPreset === "custom") {
       const h = Math.max(1, Math.min(24, parseInt($("tm-hours-input").value || "1", 10) || 1));

@@ -1,10 +1,11 @@
 #!/bin/sh
-# MuseLink Turbo - one-line installer for macOS and Linux
+# MuseLink-Turbo - one-line installer for macOS and Linux
 #   curl -fsSL https://raw.githubusercontent.com/andyvandaric/MuseLink-Turbo/main/install.sh | sh
 # Downloads the right asset from the latest release, verifies its SHA256
 # against the release's SHA256SUMS.txt, and installs it:
 #   macOS: the .app into /Applications (quarantine flag removed)
-#   Linux: the AppImage as ~/.local/bin/muselink (chmod +x)
+#   Linux: the AppImage as ~/.local/bin/muselink-turbo (chmod +x), with a
+#          compatibility symlink ~/.local/bin/muselink pointing to it
 # Set MUSELINK_INSTALL_NO_LAUNCH=1 to skip launching on macOS.
 set -eu
 REPO="andyvandaric/MuseLink-Turbo"
@@ -46,15 +47,16 @@ if [ "$OS" = 'Darwin' ]; then
   ditto "$APP" "/Applications/$(basename "$APP")"
   xattr -dr com.apple.quarantine "/Applications/$(basename "$APP")" || true
   VER="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "/Applications/$(basename "$APP")/Contents/Info.plist" 2>/dev/null || echo 'unknown')"
-  echo "MuseLink $VER installed to /Applications/$(basename "$APP") (SHA256 verified)."
+  echo "MuseLink-Turbo $VER installed to /Applications/$(basename "$APP") (SHA256 verified)."
   echo 'Note: this build is adhoc-signed and not notarized; the quarantine flag was removed by this installer, so it opens without a Gatekeeper prompt.'
   if [ "${MUSELINK_INSTALL_NO_LAUNCH:-}" != '1' ]; then
     open "/Applications/$(basename "$APP")"
   fi
 else
   mkdir -p "$HOME/.local/bin"
-  cp "$TMP/$ASSET" "$HOME/.local/bin/muselink"
-  chmod +x "$HOME/.local/bin/muselink"
-  echo "MuseLink installed to ~/.local/bin/muselink (SHA256 verified)."
-  echo 'Run it with: ~/.local/bin/muselink (make sure ~/.local/bin is on your PATH).'
+  cp "$TMP/$ASSET" "$HOME/.local/bin/muselink-turbo"
+  chmod +x "$HOME/.local/bin/muselink-turbo"
+  ln -sf "$HOME/.local/bin/muselink-turbo" "$HOME/.local/bin/muselink"
+  echo "MuseLink-Turbo installed to ~/.local/bin/muselink-turbo (SHA256 verified)."
+  echo 'Run it with: ~/.local/bin/muselink-turbo (make sure ~/.local/bin is on your PATH).'
 fi

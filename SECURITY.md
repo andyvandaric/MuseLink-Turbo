@@ -28,7 +28,7 @@ Security updates are provided for the latest released version.
 
 提交报告时，请尽量提供：
 
-1. 受影响的 MuseLink 版本与操作系统版本（Windows / Linux / macOS）。
+1. 受影响的 MuseLink-Turbo 版本与操作系统版本（Windows / Linux / macOS）。
 2. 最小复现步骤、触发条件与预期/实际行为。
 3. 请先脱敏真实令牌（`mfa_*`）、远程审批会话（`mas_*`）、隧道域名与个人文件路径。
 
@@ -44,7 +44,7 @@ Please report vulnerabilities privately via:
 
 When submitting a report, please include:
 
-1. Affected MuseLink version and OS version (Windows / Linux / macOS).
+1. Affected MuseLink-Turbo version and OS version (Windows / Linux / macOS).
 2. Minimal reproduction steps, prerequisites, and expected vs. actual behavior.
 3. Redacted logs only — never include real `mfa_*` tokens, `mas_*` approval cookies, private tunnel hostnames, or sensitive personal paths.
 

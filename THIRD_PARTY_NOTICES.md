@@ -1,10 +1,10 @@
 # Third-party notices
 
-MuseLink itself is licensed under the [MIT License](./LICENSE). This document lists third-party software referenced by or bundled with MuseLink distributions.
+MuseLink-Turbo itself is licensed under the [MIT License](./LICENSE). This document lists third-party software referenced by or bundled with MuseLink-Turbo distributions.
 
 ## muse-file-bridge
 
-MuseLink's legacy file API is based on the [muse-file-bridge](https://github.com/TTNAN/muse-file-bridge) v0.3 protocol.
+MuseLink-Turbo's legacy file API is based on the [muse-file-bridge](https://github.com/TTNAN/muse-file-bridge) v0.3 protocol.
 
 MIT License
 
