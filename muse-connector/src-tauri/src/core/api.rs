@@ -5411,6 +5411,140 @@ mod tests {
         let _ = std::fs::remove_dir_all(home);
     }
 
+    // -241 Phase 01 chunk 1.1 (muselink-agent-transport-hardening):
+    // conformance tests for the async exec contract. The contract
+    // (blueprint phase-01 SS5) is: submit returns the job view
+    // immediately with a job_id, status polls by id are idempotent and
+    // resumable, and a job that outlives its deadline reports TimedOut
+    // as DATA in the fetched view, never as a transport failure.
+    struct ExecEnv {
+        env: Env,
+        auth: String,
+    }
+
+    fn exec_env() -> ExecEnv {
+        use super::super::access::{AccessPolicy, GrantScope, ScopeMode};
+        use crate::core::agent_tokens::AgentTokenDraft;
+        use crate::core::exec_runtime::ApprovalActor;
+        use crate::profile::{ProfileKind, RuntimeProfile};
+
+        let e = setup(false, default_opts());
+        let profile = RuntimeProfile {
+            kind: ProfileKind::Development,
+            home: e.root.parent().unwrap().join("agent"),
+            onboarding_qa: false,
+        };
+        std::fs::create_dir_all(&profile.home).unwrap();
+        // Development profiles may only share folders inside the
+        // development home, and the dev test-disk fixture is home/files,
+        // so the work root lives there (mirrors the fixture pattern used
+        // by the earlier api tests).
+        let work = profile.home.join("files");
+        std::fs::create_dir_all(&work).unwrap();
+        let (access, error) = AccessRuntime::open(&profile);
+        assert!(error.is_none());
+        e.state.attach_access(access.clone());
+        let policy = AccessPolicy {
+            mode: ScopeMode::Full,
+            roots: [("work".into(), work.clone())].into(),
+            search: GrantScope::AllLocal,
+            read: GrantScope::Folders,
+            write: GrantScope::Folders,
+            ..Default::default()
+        };
+        access.validate(&policy).unwrap();
+        access.save(policy, false).unwrap();
+        let issued = access
+            .create_agent_token(AgentTokenDraft::default(), false, |key| {
+                e.state.audit().protect_secret(key)
+            })
+            .unwrap();
+        let exec = ExecRuntime::new(&profile.home, true, access);
+        e.state.attach_exec(exec.clone());
+        // Turbo auto-approves the approval axis for this token, exactly
+        // as the fleet's production sessions run; the sandbox axis is
+        // untouched (the token stays Sandboxed by default).
+        exec.grant_turbo(&issued.token.id, ApprovalActor::LocalDesktop)
+            .unwrap();
+        ExecEnv {
+            env: e,
+            auth: issued.secret,
+        }
+    }
+
+    async fn exec_submit(e: &ExecEnv, body: &str) -> (u16, Value) {
+        let (code, view, _) = call(&e.env.app, "POST", "/agent/v1/exec", Some(&e.auth), body).await;
+        (code, view)
+    }
+
+    async fn exec_status(e: &ExecEnv, job_id: &str, wait_ms: u64) -> (u16, Value) {
+        let uri = format!("/agent/v1/exec/{job_id}?wait_ms={wait_ms}");
+        let (code, view, _) = call(&e.env.app, "GET", &uri, Some(&e.auth), "").await;
+        (code, view)
+    }
+
+    #[tokio::test]
+    async fn exec_submit_returns_immediately_with_job_id() {
+        let e = exec_env();
+        // A naive contract client passes no wait_ms: the blueprint
+        // promises an immediate job view, not a synchronous wait.
+        let body = r#"{"root":"work","mode":"powershell","command":"Start-Sleep -Seconds 5","reason":"-241 conformance submit-immediate"}"#;
+        let started = std::time::Instant::now();
+        let (code, view) = exec_submit(&e, body).await;
+        let elapsed = started.elapsed();
+        assert_eq!(code, 202, "submit view: {view}");
+        let job_id = view["job_id"].as_str().unwrap_or_default();
+        assert!(job_id.starts_with("job_"), "submit view: {view}");
+        assert!(
+            elapsed < std::time::Duration::from_secs(1),
+            "submit of a 5s job must return in <1s, took {elapsed:?}: {view}"
+        );
+    }
+
+    #[tokio::test]
+    async fn exec_status_polls_are_idempotent_and_consistent() {
+        let e = exec_env();
+        let body = r#"{"root":"work","mode":"powershell","command":"Start-Sleep -Seconds 5","reason":"-241 conformance poll-idempotent","wait_ms":0}"#;
+        let (code, view) = exec_submit(&e, body).await;
+        assert_eq!(code, 202, "submit view: {view}");
+        let job_id = view["job_id"].as_str().unwrap().to_string();
+        let mut saw_completed = false;
+        for _ in 0..50 {
+            let (code, view) = exec_status(&e, &job_id, 0).await;
+            assert_eq!(code, 200, "poll view: {view}");
+            assert_eq!(view["job_id"], job_id, "poll view: {view}");
+            let status = view["status"].as_str().unwrap_or_default();
+            assert!(
+                status == "running" || status == "completed",
+                "poll view: {view}"
+            );
+            if saw_completed {
+                assert_eq!(status, "completed", "status regressed: {view}");
+            }
+            saw_completed |= status == "completed";
+        }
+        let (code, view) = exec_status(&e, &job_id, 15_000).await;
+        assert_eq!(code, 200, "final poll view: {view}");
+        assert_eq!(view["status"], "completed", "final poll view: {view}");
+        assert_eq!(view["exit_code"], 0, "final poll view: {view}");
+    }
+
+    #[tokio::test]
+    async fn exec_timed_out_job_reports_timed_out_as_data() {
+        let e = exec_env();
+        let body = r#"{"root":"work","mode":"powershell","command":"Start-Sleep -Seconds 5","reason":"-241 conformance timed-out-as-data","timeout_sec":2,"wait_ms":0}"#;
+        let (code, view) = exec_submit(&e, body).await;
+        assert_eq!(code, 202, "submit view: {view}");
+        let job_id = view["job_id"].as_str().unwrap().to_string();
+        // The fetch itself must succeed; the deadline expiry is data.
+        let (code, view) = exec_status(&e, &job_id, 15_000).await;
+        assert_eq!(code, 200, "fetch view: {view}");
+        assert_eq!(view["status"], "timed_out", "fetch view: {view}");
+        let (code, view) = exec_status(&e, &job_id, 0).await;
+        assert_eq!(code, 200, "refetch view: {view}");
+        assert_eq!(view["status"], "timed_out", "refetch view: {view}");
+    }
+
     fn urlencode(s: &str) -> String {
         let mut out = String::new();
         for b in s.bytes() {

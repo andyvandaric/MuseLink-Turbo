@@ -6258,6 +6258,22 @@ mod tests {
             .resolve_exec_approval(&pending_id, ApprovalDecision::Deny)
             .unwrap();
 
+        // Cleanup must first let the echo jobs submitted above reach a
+        // terminal state: submit without wait_ms now returns `running`
+        // immediately, so a job can still hold files under `home` when
+        // remove_dir_all runs below. Poll the same snapshot view the
+        // assertions above use, bounded to 30s.
+        let cleanup_deadline = std::time::Instant::now() + Duration::from_secs(30);
+        while std::time::Instant::now() < cleanup_deadline
+            && controller
+                .snapshot()
+                .recent_execs
+                .iter()
+                .any(|exec| !exec.status.is_terminal())
+        {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+
         controller.shutdown().await;
         drop(controller);
         std::fs::remove_dir_all(home).unwrap();

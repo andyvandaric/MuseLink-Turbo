@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 pub const DEFAULT_TIMEOUT_SEC: u64 = 60;
 pub const MAX_TIMEOUT_SEC: u64 = 300;
-pub const DEFAULT_WAIT_MS: u64 = 3_000;
+pub const DEFAULT_WAIT_MS: u64 = 0;
 pub const MAX_WAIT_MS: u64 = 10_000;
 const MAX_ARGS: usize = 128;
 const MAX_ARGS_BYTES: usize = 16 * 1024;
